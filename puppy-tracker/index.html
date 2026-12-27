@@ -3,180 +3,197 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Puppy Tracker — Growth Log &amp; Adult Weight Predictor</title>
-  <meta name="description" content="Track weights for multiple puppies and predict future adult weights using breed-specific veterinary growth curves. All data stays private in your browser.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232d5a4a'/%3E%3Ccircle cx='11.5' cy='11' r='2.3' fill='%23f6f4ef'/%3E%3Ccircle cx='20.5' cy='11' r='2.3' fill='%23f6f4ef'/%3E%3Ccircle cx='8' cy='16' r='2.1' fill='%23f6f4ef'/%3E%3Ccircle cx='24' cy='16' r='2.1' fill='%23f6f4ef'/%3E%3Cellipse cx='16' cy='21' rx='5.2' ry='4.3' fill='%23f6f4ef'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
+  <title>Puppy Tracker</title>
+  <meta name="description" content="Track weights for multiple puppies and predict future adult weights using size-based growth curves. All data stays private in your browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Ccircle cx='11.5' cy='11' r='2.3' fill='%23ffffff'/%3E%3Ccircle cx='20.5' cy='11' r='2.3' fill='%23ffffff'/%3E%3Ccircle cx='8' cy='16' r='2.1' fill='%23ffffff'/%3E%3Ccircle cx='24' cy='16' r='2.1' fill='%23ffffff'/%3E%3Cellipse cx='16' cy='21' rx='5.2' ry='4.3' fill='%23ffffff'/%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.45);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    .seg-btn.is-active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .unit-btn.is-active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .color-swatch-btn.is-active {
+      box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--swatch-color);
+    }
+  </style>
 </head>
-<body>
-  <div class="page-shell">
-    <header class="site-header">
-      <div class="header-left">
-        <a href="../" class="back-link" id="back-to-tools">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+  <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+    <!-- Header -->
+    <header class="mb-6 flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <a id="back-to-tools" href="../" class="mb-2 inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition hover:text-slate-900">
+          <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M10 3L5 8L10 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span>Tools</span>
         </a>
-        <div class="header-title-group">
-          <h1>Puppy Tracker</h1>
-          <p class="subtitle">Weight logs and breed-curve adult predictions — stored privately in your browser.</p>
-        </div>
+        <h1 class="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Puppy Tracker</h1>
+        <p class="mt-1 text-sm text-slate-600">Weight logs and size-curve adult predictions stored in your browser.</p>
       </div>
 
-      <div class="header-controls">
-        <div class="unit-toggle" role="group" aria-label="Weight unit">
-          <button type="button" id="unit-lb-btn" class="unit-btn is-active" data-unit="lb" aria-pressed="true">lb</button>
-          <button type="button" id="unit-kg-btn" class="unit-btn" data-unit="kg" aria-pressed="false">kg</button>
+      <div class="flex items-center gap-2">
+        <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5" role="group" aria-label="Weight unit">
+          <button type="button" id="unit-lb-btn" class="unit-btn is-active rounded-md px-3 py-1 text-xs font-semibold text-slate-600 transition" data-unit="lb" aria-pressed="true">lb</button>
+          <button type="button" id="unit-kg-btn" class="unit-btn rounded-md px-3 py-1 text-xs font-semibold text-slate-600 transition" data-unit="kg" aria-pressed="false">kg</button>
         </div>
 
-        <div class="menu-wrapper">
-          <button type="button" id="data-menu-btn" class="btn btn-secondary" aria-expanded="false" aria-controls="data-menu">
+        <div class="menu-wrapper relative">
+          <button type="button" id="data-menu-btn" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50" aria-expanded="false" aria-controls="data-menu">
             <span>Data</span>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </button>
-          <div id="data-menu" class="dropdown-menu" hidden role="menu">
-            <button type="button" id="load-sample-btn" class="dropdown-item" role="menuitem">Load sample puppies</button>
-            <div class="dropdown-divider"></div>
-            <button type="button" id="export-json-btn" class="dropdown-item" role="menuitem">Export backup (JSON)</button>
-            <button type="button" id="export-csv-btn" class="dropdown-item" role="menuitem">Export log (CSV)</button>
-            <button type="button" id="import-json-btn" class="dropdown-item" role="menuitem">Import backup (JSON)</button>
-            <div class="dropdown-divider"></div>
-            <button type="button" id="clear-data-btn" class="dropdown-item dropdown-item-danger" role="menuitem">Reset all data</button>
+          <div id="data-menu" class="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg" hidden role="menu">
+            <button type="button" id="load-sample-btn" class="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100" role="menuitem">Load sample puppies</button>
+            <div class="my-1 h-px bg-slate-100"></div>
+            <button type="button" id="export-json-btn" class="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100" role="menuitem">Export backup (JSON)</button>
+            <button type="button" id="export-csv-btn" class="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100" role="menuitem">Export log (CSV)</button>
+            <button type="button" id="import-json-btn" class="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100" role="menuitem">Import backup (JSON)</button>
+            <div class="my-1 h-px bg-slate-100"></div>
+            <button type="button" id="clear-data-btn" class="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50" role="menuitem">Reset all data</button>
           </div>
           <input type="file" id="import-file-input" accept="application/json,.json" hidden>
         </div>
       </div>
     </header>
 
-    <main>
-      <!-- Puppy Overview Grid -->
-      <section class="section" aria-labelledby="puppies-heading">
-        <div class="section-header">
-          <h2 id="puppies-heading" class="section-title">Your puppies</h2>
-          <button type="button" id="add-puppy-top-btn" class="btn btn-ghost">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    <main class="space-y-6">
+      <!-- Puppies Grid -->
+      <section aria-labelledby="puppies-heading">
+        <div class="mb-3 flex items-center justify-between">
+          <h2 id="puppies-heading" class="text-xs font-semibold uppercase tracking-wider text-slate-500">Your puppies</h2>
+          <button type="button" id="add-puppy-top-btn" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-200/70">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </svg>
             <span>Add puppy</span>
           </button>
         </div>
-        <div id="puppy-cards" class="puppy-grid"></div>
+        <div id="puppy-cards" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
       </section>
 
       <!-- Chart + Quick Weigh-In -->
-      <section class="workspace-grid section" aria-label="Growth chart and weight logging">
-        <div class="surface-card chart-card">
-          <div class="card-header chart-header">
+      <section class="grid grid-cols-1 gap-4 lg:grid-cols-3" aria-label="Growth chart and weight logging">
+        <div class="flex flex-col rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
+          <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 class="card-title">Growth curve &amp; forecast</h2>
-              <p class="card-subtitle" id="chart-subtitle">Projected trajectory from birth to adult weight</p>
+              <h2 class="text-base font-semibold text-slate-900">Growth curve &amp; forecast</h2>
+              <p class="mt-0.5 text-xs text-slate-500" id="chart-subtitle">Projected trajectory from birth to adult weight</p>
             </div>
-            <div id="chart-filter-bar" class="filter-bar" role="group" aria-label="Filter chart puppies"></div>
+            <div id="chart-filter-bar" class="flex flex-wrap gap-1.5" role="group" aria-label="Filter chart puppies"></div>
           </div>
 
-          <div class="chart-stage" id="chart-stage">
-            <svg id="growth-chart" class="growth-chart" viewBox="0 0 720 340" role="img" aria-label="Puppy growth and predicted weight chart"></svg>
-            <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+          <div class="relative flex-1 min-h-[260px]" id="chart-stage">
+            <svg id="growth-chart" class="block h-auto w-full touch-pan-y overflow-visible" viewBox="0 0 720 340" role="img" aria-label="Puppy growth and predicted weight chart"></svg>
+            <div id="chart-tooltip" class="pointer-events-none absolute z-10 min-w-[160px] rounded-lg bg-slate-900/95 px-3 py-2 text-xs text-slate-100 shadow-lg tabular-nums" hidden></div>
           </div>
 
-          <div class="chart-legend" id="chart-legend">
-            <span class="legend-item"><span class="legend-dot"></span>Logged weight</span>
-            <span class="legend-item"><span class="legend-dash"></span>Predicted curve</span>
-            <span class="legend-item" id="legend-band-item"><span class="legend-band"></span>Breed typical range</span>
-            <span class="legend-item" id="legend-today-item" hidden><span class="legend-today"></span>Today</span>
+          <div class="mt-3 flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-slate-700"></span>Logged weight</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-slate-700"></span>Predicted curve</span>
+            <span class="inline-flex items-center gap-1.5" id="legend-band-item"><span class="h-2.5 w-4 rounded-sm bg-slate-300/60"></span>Size typical range</span>
+            <span class="inline-flex items-center gap-1.5" id="legend-today-item" hidden><span class="h-3 border-l border-dotted border-slate-500"></span>Today</span>
           </div>
         </div>
 
-        <aside class="surface-card log-card" aria-labelledby="quick-log-heading">
-          <div class="card-header">
-            <h2 id="quick-log-heading" class="card-title">Log a weigh-in</h2>
-            <p class="card-subtitle">Record a new measurement to refine the forecast.</p>
+        <aside class="flex flex-col rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="quick-log-heading">
+          <div class="mb-4">
+            <h2 id="quick-log-heading" class="text-base font-semibold text-slate-900">Log a weigh-in</h2>
+            <p class="mt-0.5 text-xs text-slate-500">Add a weight to refine the adult forecast.</p>
           </div>
 
-          <form id="quick-log-form" class="form-stack" novalidate>
-            <div class="field">
-              <label for="log-puppy-select">Puppy</label>
-              <select id="log-puppy-select" name="puppyId" required></select>
+          <form id="quick-log-form" class="flex flex-col gap-3.5" novalidate>
+            <div>
+              <label for="log-puppy-select" class="mb-1 block text-xs font-medium text-slate-700">Puppy</label>
+              <select id="log-puppy-select" name="puppyId" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200"></select>
             </div>
 
-            <div class="field-row">
-              <div class="field">
-                <label for="log-weight-input">Weight</label>
-                <div class="input-with-unit">
-                  <input id="log-weight-input" name="weight" type="number" inputmode="decimal" min="0.1" max="350" step="0.1" placeholder="0.0" required>
-                  <span class="unit-suffix" id="log-unit-suffix">lb</span>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="log-weight-input" class="mb-1 block text-xs font-medium text-slate-700">Weight</label>
+                <div class="relative">
+                  <input id="log-weight-input" name="weight" type="number" inputmode="decimal" min="0.1" max="350" step="0.1" placeholder="0.0" required class="w-full rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-9 text-sm tabular-nums text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
+                  <span id="log-unit-suffix" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">lb</span>
                 </div>
               </div>
 
-              <div class="field">
-                <label for="log-date-input">Date</label>
-                <input id="log-date-input" name="date" type="date" required>
+              <div>
+                <label for="log-date-input" class="mb-1 block text-xs font-medium text-slate-700">Date</label>
+                <input id="log-date-input" name="date" type="date" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
               </div>
             </div>
 
-            <p id="log-age-hint" class="field-hint"></p>
+            <p id="log-age-hint" class="min-h-[16px] text-xs text-slate-500"></p>
 
-            <div class="field">
-              <label for="log-note-input">Note <span class="label-optional">(optional)</span></label>
-              <input id="log-note-input" name="note" type="text" maxlength="80" placeholder="e.g., Vet visit, before dinner">
+            <div>
+              <label for="log-note-input" class="mb-1 block text-xs font-medium text-slate-700">Note <span class="font-normal text-slate-400">(optional)</span></label>
+              <input id="log-note-input" name="note" type="text" maxlength="80" placeholder="e.g., Vet visit" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
             </div>
 
-            <p id="log-error" class="form-error" hidden role="alert"></p>
+            <p id="log-error" class="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700" hidden role="alert"></p>
 
-            <button type="submit" id="log-submit-btn" class="btn btn-primary btn-block">Save weight</button>
+            <button type="submit" id="log-submit-btn" class="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 disabled:opacity-50">Save weight</button>
           </form>
 
-          <div class="quick-log-footer" id="starter-sample-banner">
-            <p>Just exploring?</p>
-            <button type="button" id="banner-sample-btn" class="text-link">Load example data for 2 puppies</button>
+          <div id="starter-sample-banner" class="mt-auto border-t border-slate-100 pt-4 text-xs text-slate-500">
+            <span>Just exploring?</span>
+            <button type="button" id="banner-sample-btn" class="ml-1 font-medium text-slate-800 underline underline-offset-2 hover:text-slate-600">Load 2 sample puppies</button>
           </div>
         </aside>
       </section>
 
-      <!-- Focused Puppy Forecast & History -->
-      <section id="detail-section" class="section detail-grid" aria-label="Selected puppy details">
-        <div class="surface-card">
-          <div class="card-header detail-card-header">
-            <div class="title-with-swatch">
-              <span id="detail-swatch" class="puppy-swatch" aria-hidden="true"></span>
+      <!-- Detail Section -->
+      <section id="detail-section" class="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-label="Selected puppy details">
+        <div class="rounded-xl border border-slate-200 bg-white p-5">
+          <div class="mb-4 flex items-start justify-between gap-3">
+            <div class="flex items-start gap-2.5">
+              <span id="detail-swatch" class="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style="background: var(--puppy-color, #0f172a)" aria-hidden="true"></span>
               <div>
-                <h2 class="card-title" id="detail-forecast-title">Milestone forecast</h2>
-                <p class="card-subtitle" id="detail-forecast-subtitle"></p>
+                <h2 class="text-base font-semibold text-slate-900" id="detail-forecast-title">Milestone forecast</h2>
+                <p class="mt-0.5 text-xs text-slate-500" id="detail-forecast-subtitle"></p>
               </div>
             </div>
-            <button type="button" id="edit-active-puppy-btn" class="btn btn-secondary btn-sm">Edit profile</button>
+            <button type="button" id="edit-active-puppy-btn" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50">Edit profile</button>
           </div>
 
-          <div class="forecast-summary" id="forecast-summary"></div>
+          <div id="forecast-summary" class="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4"></div>
 
-          <div class="table-wrap">
-            <table class="data-table" aria-label="Predicted weight milestones">
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-sm tabular-nums" aria-label="Predicted weight milestones">
               <thead>
-                <tr>
-                  <th scope="col">Age</th>
-                  <th scope="col">Predicted</th>
-                  <th scope="col">Actual</th>
-                  <th scope="col">Status</th>
+                <tr class="border-b border-slate-200 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th scope="col" class="pb-2 pr-3">Age</th>
+                  <th scope="col" class="pb-2 pr-3">Predicted</th>
+                  <th scope="col" class="pb-2 pr-3">Actual</th>
+                  <th scope="col" class="pb-2 text-right">Status</th>
                 </tr>
               </thead>
-              <tbody id="milestones-tbody"></tbody>
+              <tbody id="milestones-tbody" class="divide-y divide-slate-100"></tbody>
             </table>
           </div>
         </div>
 
-        <div class="surface-card">
-          <div class="card-header detail-card-header">
+        <div class="rounded-xl border border-slate-200 bg-white p-5">
+          <div class="mb-4 flex items-start justify-between gap-3">
             <div>
-              <h2 class="card-title" id="detail-history-title">Weight history</h2>
-              <p class="card-subtitle" id="detail-history-subtitle">Chronological measurements and weekly gain rate.</p>
+              <h2 class="text-base font-semibold text-slate-900" id="detail-history-title">Weight history</h2>
+              <p class="mt-0.5 text-xs text-slate-500">Chronological measurements and weekly gain rate.</p>
             </div>
-            <span class="entry-count" id="history-count"></span>
+            <span class="text-xs font-medium text-slate-500 tabular-nums" id="history-count"></span>
           </div>
 
           <div id="history-container"></div>
@@ -184,74 +201,73 @@
       </section>
     </main>
 
-    <footer class="site-footer">
+    <footer class="mt-8 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500">
       <p>
-        Predictions use a birth-anchored Gompertz growth curve calibrated by breed size category (Toy through Giant) and updated as you log weigh-ins.
-        Estimates are for planning and curiosity — always check with your veterinarian about healthy body condition for your puppy.
+        Predictions use a birth-anchored Gompertz growth curve calibrated by size category (Toy through Giant) and updated as you log weigh-ins.
+        Estimates are for planning — check with your veterinarian about healthy body condition for your puppy.
       </p>
-      <p class="footer-meta">All data is saved locally in this browser with no backend or tracking.</p>
+      <p class="mt-1 font-medium text-slate-600">All data is saved locally in this browser with no backend or tracking.</p>
     </footer>
   </div>
 
   <!-- Add / Edit Puppy Dialog -->
-  <dialog id="puppy-dialog" class="modal-dialog" aria-labelledby="puppy-dialog-title">
-    <form id="puppy-form" class="modal-form" method="dialog" novalidate>
-      <div class="modal-header">
-        <h2 id="puppy-dialog-title">Add puppy</h2>
-        <button type="button" id="puppy-dialog-close" class="icon-btn" aria-label="Close dialog">
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-            <path d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+  <dialog id="puppy-dialog" class="w-[min(520px,calc(100vw-24px))] rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl" aria-labelledby="puppy-dialog-title">
+    <form id="puppy-form" method="dialog" novalidate>
+      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <h2 id="puppy-dialog-title" class="text-base font-semibold text-slate-900">Add puppy</h2>
+        <button type="button" id="puppy-dialog-close" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close dialog">
+          <svg class="h-4 w-4" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
         </button>
       </div>
 
-      <div class="modal-body form-stack">
+      <div class="max-h-[75vh] space-y-4 overflow-y-auto px-5 py-4">
         <input type="hidden" id="puppy-id-input">
 
-        <div class="field-row">
-          <div class="field field-grow">
-            <label for="puppy-name-input">Name</label>
-            <input id="puppy-name-input" type="text" maxlength="40" placeholder="e.g., Maple" required>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label for="puppy-name-input" class="mb-1 block text-xs font-medium text-slate-700">Name</label>
+            <input id="puppy-name-input" type="text" maxlength="40" placeholder="e.g., Maple" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
           </div>
 
-          <div class="field">
-            <label for="puppy-birthdate-input">Birth date</label>
-            <input id="puppy-birthdate-input" type="date">
+          <div>
+            <label for="puppy-birthdate-input" class="mb-1 block text-xs font-medium text-slate-700">Birth date</label>
+            <input id="puppy-birthdate-input" type="date" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
           </div>
         </div>
 
-        <div class="field-row">
-          <div class="field">
-            <label>Sex</label>
-            <div class="segmented-control" role="radiogroup" aria-label="Sex">
-              <button type="button" class="seg-btn" data-sex="female" id="sex-female-btn">Female</button>
-              <button type="button" class="seg-btn" data-sex="male" id="sex-male-btn">Male</button>
-              <button type="button" class="seg-btn" data-sex="unknown" id="sex-unknown-btn">Unsure</button>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-700">Sex</label>
+            <div class="grid grid-cols-3 gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5" role="radiogroup" aria-label="Sex">
+              <button type="button" class="seg-btn rounded-md py-1.5 text-xs font-medium text-slate-600 transition" data-sex="female" id="sex-female-btn">Female</button>
+              <button type="button" class="seg-btn rounded-md py-1.5 text-xs font-medium text-slate-600 transition" data-sex="male" id="sex-male-btn">Male</button>
+              <button type="button" class="seg-btn rounded-md py-1.5 text-xs font-medium text-slate-600 transition" data-sex="unknown" id="sex-unknown-btn">Unsure</button>
             </div>
           </div>
 
-          <div class="field">
-            <label>Chart color</label>
-            <div class="color-picker" id="color-picker" role="radiogroup" aria-label="Chart color"></div>
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-700">Chart color</label>
+            <div class="flex min-h-[36px] items-center gap-2" id="color-picker" role="radiogroup" aria-label="Chart color"></div>
           </div>
         </div>
 
-        <div class="field">
-          <label for="breed-search-input">Breed or size category</label>
-          <input id="breed-search-input" type="search" placeholder="Search breeds (e.g., Golden, Frenchie, Mixed)..." autocomplete="off">
-          <select id="puppy-breed-select" size="1"></select>
-          <p class="field-hint" id="breed-preview-hint"></p>
+        <div>
+          <label for="puppy-size-select" class="mb-1 block text-xs font-medium text-slate-700">Size category</label>
+          <select id="puppy-size-select" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200"></select>
+          <p class="mt-1 text-xs text-slate-500" id="size-preview-hint"></p>
         </div>
 
-        <div id="custom-breed-fields" class="custom-breed-box" hidden>
-          <div class="field-row">
-            <div class="field field-grow">
-              <label for="custom-breed-name-input">Breed label</label>
-              <input id="custom-breed-name-input" type="text" maxlength="50" placeholder="e.g., Lab / Hound Mix">
+        <div id="custom-size-fields" class="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5" hidden>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label for="custom-label-input" class="mb-1 block text-xs font-medium text-slate-700">Label <span class="font-normal text-slate-400">(optional)</span></label>
+              <input id="custom-label-input" type="text" maxlength="50" placeholder="e.g., Extra Large" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
             </div>
-            <div class="field">
-              <label for="custom-size-select">Growth curve</label>
-              <select id="custom-size-select">
+            <div>
+              <label for="custom-size-select" class="mb-1 block text-xs font-medium text-slate-700">Growth curve</label>
+              <select id="custom-size-select" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
                 <option value="toy">Toy (under 12 lb)</option>
                 <option value="small">Small (12–25 lb)</option>
                 <option value="medium" selected>Medium (25–55 lb)</option>
@@ -260,89 +276,87 @@
               </select>
             </div>
           </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="custom-min-input">Expected adult min (<span class="custom-unit-label">lb</span>)</label>
-              <input id="custom-min-input" type="number" inputmode="decimal" min="1" max="300" step="0.5">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="custom-min-input" class="mb-1 block text-xs font-medium text-slate-700">Adult min (<span class="custom-unit-label">lb</span>)</label>
+              <input id="custom-min-input" type="number" inputmode="decimal" min="1" max="300" step="0.5" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
             </div>
-            <div class="field">
-              <label for="custom-max-input">Expected adult max (<span class="custom-unit-label">lb</span>)</label>
-              <input id="custom-max-input" type="number" inputmode="decimal" min="1" max="350" step="0.5">
+            <div>
+              <label for="custom-max-input" class="mb-1 block text-xs font-medium text-slate-700">Adult max (<span class="custom-unit-label">lb</span>)</label>
+              <input id="custom-max-input" type="number" inputmode="decimal" min="1" max="350" step="0.5" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
             </div>
           </div>
         </div>
 
-        <p id="puppy-form-error" class="form-error" hidden role="alert"></p>
+        <p id="puppy-form-error" class="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700" hidden role="alert"></p>
       </div>
 
-      <div class="modal-footer">
-        <div class="modal-footer-left">
-          <button type="button" id="delete-puppy-btn" class="btn btn-danger-ghost" hidden>Remove puppy</button>
-          <span id="delete-confirm-group" class="delete-confirm" hidden>
-            <span>Remove puppy &amp; logs?</span>
-            <button type="button" id="confirm-delete-puppy-btn" class="btn btn-danger btn-sm">Yes, remove</button>
-            <button type="button" id="cancel-delete-puppy-btn" class="btn btn-ghost btn-sm">Cancel</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-slate-200 bg-slate-50 px-5 py-3">
+        <div class="flex items-center gap-2">
+          <button type="button" id="delete-puppy-btn" class="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50" hidden>Remove puppy</button>
+          <span id="delete-confirm-group" class="inline-flex items-center gap-1.5 text-xs font-medium text-red-700" hidden>
+            <span>Remove?</span>
+            <button type="button" id="confirm-delete-puppy-btn" class="rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700">Yes</button>
+            <button type="button" id="cancel-delete-puppy-btn" class="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200">Cancel</button>
           </span>
         </div>
-        <div class="modal-footer-right">
-          <button type="button" id="puppy-cancel-btn" class="btn btn-secondary">Cancel</button>
-          <button type="submit" id="puppy-save-btn" class="btn btn-primary">Save puppy</button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="puppy-cancel-btn" class="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+          <button type="submit" id="puppy-save-btn" class="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800">Save puppy</button>
         </div>
       </div>
     </form>
   </dialog>
 
   <!-- Edit Weight Entry Dialog -->
-  <dialog id="entry-dialog" class="modal-dialog modal-dialog-sm" aria-labelledby="entry-dialog-title">
-    <form id="entry-form" class="modal-form" method="dialog" novalidate>
-      <div class="modal-header">
-        <h2 id="entry-dialog-title">Edit weigh-in</h2>
-        <button type="button" id="entry-dialog-close" class="icon-btn" aria-label="Close dialog">
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-            <path d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+  <dialog id="entry-dialog" class="w-[min(400px,calc(100vw-24px))] rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl" aria-labelledby="entry-dialog-title">
+    <form id="entry-form" method="dialog" novalidate>
+      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <h2 id="entry-dialog-title" class="text-base font-semibold text-slate-900">Edit weigh-in</h2>
+        <button type="button" id="entry-dialog-close" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close dialog">
+          <svg class="h-4 w-4" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
         </button>
       </div>
 
-      <div class="modal-body form-stack">
+      <div class="space-y-4 px-5 py-4">
         <input type="hidden" id="entry-id-input">
         <input type="hidden" id="entry-puppy-id-input">
 
-        <div class="field-row">
-          <div class="field">
-            <label for="entry-weight-input">Weight</label>
-            <div class="input-with-unit">
-              <input id="entry-weight-input" type="number" inputmode="decimal" min="0.1" max="350" step="0.1" required>
-              <span class="unit-suffix" id="entry-unit-suffix">lb</span>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="entry-weight-input" class="mb-1 block text-xs font-medium text-slate-700">Weight</label>
+            <div class="relative">
+              <input id="entry-weight-input" type="number" inputmode="decimal" min="0.1" max="350" step="0.1" required class="w-full rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-9 text-sm tabular-nums focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
+              <span id="entry-unit-suffix" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">lb</span>
             </div>
           </div>
-          <div class="field">
-            <label for="entry-date-input">Date</label>
-            <input id="entry-date-input" type="date" required>
+          <div>
+            <label for="entry-date-input" class="mb-1 block text-xs font-medium text-slate-700">Date</label>
+            <input id="entry-date-input" type="date" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
           </div>
         </div>
 
-        <div class="field">
-          <label for="entry-note-input">Note</label>
-          <input id="entry-note-input" type="text" maxlength="80" placeholder="Optional note">
+        <div>
+          <label for="entry-note-input" class="mb-1 block text-xs font-medium text-slate-700">Note</label>
+          <input id="entry-note-input" type="text" maxlength="80" placeholder="Optional note" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200">
         </div>
 
-        <p id="entry-form-error" class="form-error" hidden role="alert"></p>
+        <p id="entry-form-error" class="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700" hidden role="alert"></p>
       </div>
 
-      <div class="modal-footer">
-        <div class="modal-footer-left">
-          <button type="button" id="delete-entry-btn" class="btn btn-danger-ghost">Delete</button>
-        </div>
-        <div class="modal-footer-right">
-          <button type="button" id="entry-cancel-btn" class="btn btn-secondary">Cancel</button>
-          <button type="submit" id="entry-save-btn" class="btn btn-primary">Update</button>
+      <div class="flex items-center justify-between rounded-b-xl border-t border-slate-200 bg-slate-50 px-5 py-3">
+        <button type="button" id="delete-entry-btn" class="rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50">Delete</button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="entry-cancel-btn" class="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+          <button type="submit" id="entry-save-btn" class="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800">Update</button>
         </div>
       </div>
     </form>
   </dialog>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="toast" class="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-lg" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="./app.js"></script>
 </body>

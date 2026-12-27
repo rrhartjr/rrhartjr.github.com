@@ -1,15 +1,14 @@
 import {
-  BREEDS,
-  BREED_BY_ID,
-  BREED_GROUPS,
   PUPPY_COLORS,
+  SIZE_LIST,
   SIZE_PROFILES,
   growthFraction,
   kgToLb,
   lbToKg,
+  normalizeSizeId,
   predictAdultWeight,
   predictWeightAtAge,
-  resolveBreedSpec,
+  resolveSizeSpec,
 } from './breeds.js';
 
 const STORAGE_KEY = 'rrhartjr.puppyTracker.v1';
@@ -17,7 +16,7 @@ const STORAGE_KEY = 'rrhartjr.puppyTracker.v1';
 // Default state starts with two ready-to-configure puppy profiles (no fake logs)
 function createDefaultState() {
   return {
-    version: 1,
+    version: 2,
     unit: 'lb',
     activePuppyId: 'pup-1',
     chartScope: 'all', // 'all' or a puppy id
@@ -25,27 +24,27 @@ function createDefaultState() {
       {
         id: 'pup-1',
         name: 'Puppy 1',
-        breedId: 'mixed-large',
+        sizeId: 'large',
         sex: 'unknown',
         birthDate: '',
         color: PUPPY_COLORS[0].hex,
-        customBreedName: '',
+        customLabel: '',
         customSize: 'large',
-        customMinKg: lbToKg(55),
-        customMaxKg: lbToKg(85),
+        customMinKg: lbToKg(52),
+        customMaxKg: lbToKg(88),
         entries: [],
       },
       {
         id: 'pup-2',
         name: 'Puppy 2',
-        breedId: 'mixed-medium',
+        sizeId: 'medium',
         sex: 'unknown',
         birthDate: '',
         color: PUPPY_COLORS[1].hex,
-        customBreedName: '',
+        customLabel: '',
         customSize: 'medium',
-        customMinKg: lbToKg(28),
-        customMaxKg: lbToKg(52),
+        customMinKg: lbToKg(26),
+        customMaxKg: lbToKg(54),
         entries: [],
       },
     ],
@@ -76,14 +75,14 @@ function normalizeState(raw) {
   const puppies = raw.puppies.map((p, i) => ({
     id: typeof p.id === 'string' && p.id ? p.id : `pup-${Date.now()}-${i}`,
     name: typeof p.name === 'string' && p.name.trim() ? p.name.trim() : `Puppy ${i + 1}`,
-    breedId: p.breedId === 'custom' || BREED_BY_ID[p.breedId] ? p.breedId : 'mixed-medium',
+    sizeId: normalizeSizeId(p.sizeId ?? p.breedId),
     sex: ['male', 'female', 'unknown'].includes(p.sex) ? p.sex : 'unknown',
     birthDate: typeof p.birthDate === 'string' ? p.birthDate : '',
     color: typeof p.color === 'string' && p.color ? p.color : PUPPY_COLORS[i % PUPPY_COLORS.length].hex,
-    customBreedName: typeof p.customBreedName === 'string' ? p.customBreedName : '',
+    customLabel: typeof (p.customLabel ?? p.customBreedName) === 'string' ? (p.customLabel ?? p.customBreedName) : '',
     customSize: SIZE_PROFILES[p.customSize] ? p.customSize : 'medium',
-    customMinKg: Number(p.customMinKg) > 0 ? Number(p.customMinKg) : lbToKg(25),
-    customMaxKg: Number(p.customMaxKg) > 0 ? Number(p.customMaxKg) : lbToKg(50),
+    customMinKg: Number(p.customMinKg) > 0 ? Number(p.customMinKg) : lbToKg(26),
+    customMaxKg: Number(p.customMaxKg) > 0 ? Number(p.customMaxKg) : lbToKg(54),
     entries: Array.isArray(p.entries)
       ? p.entries
           .filter((e) => e && typeof e.date === 'string' && Number(e.weightKg) > 0)
@@ -100,7 +99,7 @@ function normalizeState(raw) {
   const scopeOk = raw.chartScope === 'all' || puppies.some((p) => p.id === raw.chartScope);
 
   return {
-    version: 1,
+    version: 2,
     unit,
     activePuppyId: activeExists ? raw.activePuppyId : puppies[0]?.id ?? null,
     chartScope: scopeOk ? raw.chartScope : 'all',
@@ -303,7 +302,6 @@ const el = {
   forecastSummary: document.getElementById('forecast-summary'),
   milestonesTbody: document.getElementById('milestones-tbody'),
   detailHistoryTitle: document.getElementById('detail-history-title'),
-  detailHistorySubtitle: document.getElementById('detail-history-subtitle'),
   historyCount: document.getElementById('history-count'),
   historyContainer: document.getElementById('history-container'),
 
@@ -316,11 +314,10 @@ const el = {
   puppyNameInput: document.getElementById('puppy-name-input'),
   puppyBirthdateInput: document.getElementById('puppy-birthdate-input'),
   colorPicker: document.getElementById('color-picker'),
-  breedSearchInput: document.getElementById('breed-search-input'),
-  puppyBreedSelect: document.getElementById('puppy-breed-select'),
-  breedPreviewHint: document.getElementById('breed-preview-hint'),
-  customBreedFields: document.getElementById('custom-breed-fields'),
-  customBreedNameInput: document.getElementById('custom-breed-name-input'),
+  puppySizeSelect: document.getElementById('puppy-size-select'),
+  sizePreviewHint: document.getElementById('size-preview-hint'),
+  customSizeFields: document.getElementById('custom-size-fields'),
+  customLabelInput: document.getElementById('custom-label-input'),
   customSizeSelect: document.getElementById('custom-size-select'),
   customMinInput: document.getElementById('custom-min-input'),
   customMaxInput: document.getElementById('custom-max-input'),
@@ -381,14 +378,14 @@ function renderPuppyCards(summaries) {
       const metaParts = [prediction.spec.name, sexLabel, ageLabel].filter(Boolean);
 
       const latestHtml = latest
-        ? `<span class="stat-value">${escapeHTML(formatWeight(latest.weightKg))}</span>
-           <span class="stat-sub">${
+        ? `<div class="text-lg font-semibold leading-tight text-slate-900 tabular-nums">${escapeHTML(formatWeight(latest.weightKg))}</div>
+           <div class="mt-0.5 text-xs text-slate-500 tabular-nums">${
              deltaKg !== null && deltaDays > 0
-               ? `<span class="stat-delta">${deltaKg >= 0 ? '+' : ''}${escapeHTML(formatWeight(deltaKg))}</span> in ${deltaDays} d`
+               ? `<span class="font-medium text-emerald-700">${deltaKg >= 0 ? '+' : ''}${escapeHTML(formatWeight(deltaKg))}</span> in ${deltaDays} d`
                : escapeHTML(formatDateNice(latest.date))
-           }</span>`
-        : `<span class="stat-value is-empty">No weights yet</span>
-           <span class="stat-sub">Log first weigh-in</span>`;
+           }</div>`
+        : `<div class="pt-0.5 text-sm font-medium text-slate-400">No weights yet</div>
+           <div class="mt-0.5 text-xs text-slate-400">Log first weigh-in</div>`;
 
       const pct = prediction.latestFraction !== null
         ? Math.min(100, Math.round(prediction.latestFraction * 100))
@@ -400,43 +397,46 @@ function renderPuppyCards(summaries) {
         ? `${pct}% of adult`
         : `${prediction.spec.sizeLabel} curve`;
 
+      const selectedClasses = selected
+        ? 'ring-2 ring-slate-900/10 border-slate-400 shadow-sm'
+        : 'border-slate-200 hover:border-slate-300';
+
       return `
         <div
-          class="puppy-card${selected ? ' is-selected' : ''}"
-          style="--puppy-color: ${escapeHTML(puppy.color)}"
+          class="puppy-card flex cursor-pointer flex-col gap-3.5 rounded-xl border bg-white p-4 text-left transition ${selectedClasses}"
           data-puppy-id="${escapeHTML(puppy.id)}"
           role="button"
           tabindex="0"
           aria-pressed="${selected}"
         >
-          <div class="puppy-card-top">
-            <div class="puppy-identity">
-              <span class="puppy-swatch" aria-hidden="true"></span>
-              <div style="min-width: 0;">
-                <h3 class="puppy-name">${escapeHTML(puppy.name)}</h3>
-                <p class="puppy-meta" title="${escapeHTML(metaParts.join(' · '))}">${escapeHTML(metaParts.join(' · '))}</p>
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex min-w-0 items-start gap-2.5">
+              <span class="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style="background: ${escapeHTML(puppy.color)}" aria-hidden="true"></span>
+              <div class="min-w-0">
+                <h3 class="truncate text-base font-semibold leading-snug text-slate-900">${escapeHTML(puppy.name)}</h3>
+                <p class="text-xs text-slate-500">${escapeHTML(metaParts.join(' · '))}</p>
               </div>
             </div>
-            <button type="button" class="card-edit-btn" data-edit-puppy="${escapeHTML(puppy.id)}" aria-label="Edit ${escapeHTML(puppy.name)}">Edit</button>
+            <button type="button" class="rounded-md px-2 py-1 text-xs font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" data-edit-puppy="${escapeHTML(puppy.id)}" aria-label="Edit ${escapeHTML(puppy.name)}">Edit</button>
           </div>
 
-          <div class="puppy-stats">
+          <div class="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
             <div>
-              <span class="stat-label">Latest</span>
+              <span class="mb-0.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Latest</span>
               ${latestHtml}
             </div>
             <div>
-              <span class="stat-label">Est. adult</span>
-              <span class="stat-value">${escapeHTML(formatWeight(prediction.adultKg))}</span>
-              <span class="stat-sub">${escapeHTML(formatRange(prediction.lowKg, prediction.highKg))}</span>
+              <span class="mb-0.5 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Est. adult</span>
+              <div class="text-lg font-semibold leading-tight text-slate-900 tabular-nums">${escapeHTML(formatWeight(prediction.adultKg))}</div>
+              <div class="mt-0.5 text-xs text-slate-500 tabular-nums">${escapeHTML(formatRange(prediction.lowKg, prediction.highKg))}</div>
             </div>
           </div>
 
-          <div class="progress-row">
-            <div class="progress-track">
-              <div class="progress-fill" style="width: ${pct}%"></div>
+          <div>
+            <div class="h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div class="h-full rounded-full transition-all duration-300" style="width: ${pct}%; background: ${escapeHTML(puppy.color)}"></div>
             </div>
-            <div class="progress-label">
+            <div class="mt-1.5 flex justify-between text-[11px] text-slate-500 tabular-nums">
               <span>${escapeHTML(prediction.confidenceLabel)}</span>
               <span>${escapeHTML(progressRight)}</span>
             </div>
@@ -447,9 +447,9 @@ function renderPuppyCards(summaries) {
     .join('');
 
   const addCardHtml = `
-    <button type="button" id="add-puppy-card-btn" class="add-puppy-card">
-      <span class="add-puppy-plus" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+    <button type="button" id="add-puppy-card-btn" class="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-sm font-medium text-slate-500 transition hover:border-slate-400 hover:bg-white hover:text-slate-800">
+      <span class="flex h-8 w-8 items-center justify-center rounded-full bg-slate-200/70">
+        <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
       </span>
@@ -510,7 +510,7 @@ function renderQuickLogForm(summaries, totalLogs) {
 
 function updateLogAgeHint() {
   const puppy = state.puppies.find((p) => p.id === el.logPuppySelect.value);
-  el.logAgeHint.classList.remove('is-warn');
+  el.logAgeHint.className = 'min-h-[16px] text-xs text-slate-500';
 
   if (!puppy) {
     el.logAgeHint.textContent = '';
@@ -518,8 +518,8 @@ function updateLogAgeHint() {
   }
 
   if (!puppy.birthDate) {
-    el.logAgeHint.classList.add('is-warn');
-    el.logAgeHint.innerHTML = `Add ${escapeHTML(puppy.name)}'s birth date to plot this weight on the growth curve. <button type="button" class="text-link" id="hint-edit-bday">Set birth date</button>`;
+    el.logAgeHint.className = 'min-h-[16px] text-xs text-amber-700';
+    el.logAgeHint.innerHTML = `Add ${escapeHTML(puppy.name)}'s birth date to plot this weight. <button type="button" class="font-medium underline" id="hint-edit-bday">Set birth date</button>`;
     document.getElementById('hint-edit-bday')?.addEventListener('click', () => openPuppyDialog(puppy.id));
     return;
   }
@@ -530,11 +530,11 @@ function updateLogAgeHint() {
     return;
   }
   if (weeks < 0) {
-    el.logAgeHint.classList.add('is-warn');
+    el.logAgeHint.className = 'min-h-[16px] text-xs text-amber-700';
     el.logAgeHint.textContent = 'Date is before birth date — choose a date on or after birth.';
     return;
   }
-  const frac = Math.round(growthFraction(resolveBreedSpec(puppy).sizeId, weeks) * 100);
+  const frac = Math.round(growthFraction(resolveSizeSpec(puppy).sizeId, weeks) * 100);
   el.logAgeHint.textContent = `Age at weigh-in: ${formatAgeWeeks(weeks)} (~${frac}% of adult curve)`;
 }
 
@@ -545,12 +545,16 @@ function renderChartFilterBar(summaries) {
   }
 
   const allActive = state.chartScope === 'all';
+  const chipBase = 'filter-chip inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition';
+  const activeCls = 'border-slate-300 bg-slate-900 text-white';
+  const idleCls = 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100';
+
   const chips = [
-    `<button type="button" class="filter-chip${allActive ? ' is-active' : ''}" data-scope="all">All puppies</button>`,
+    `<button type="button" class="${chipBase} ${allActive ? activeCls : idleCls}" data-scope="all">All</button>`,
     ...summaries.map(
       ({ puppy }) => `
-        <button type="button" class="filter-chip${state.chartScope === puppy.id ? ' is-active' : ''}" data-scope="${escapeHTML(puppy.id)}">
-          <span class="chip-dot" style="background: ${escapeHTML(puppy.color)}"></span>
+        <button type="button" class="${chipBase} ${state.chartScope === puppy.id ? activeCls : idleCls}" data-scope="${escapeHTML(puppy.id)}">
+          <span class="h-2 w-2 rounded-full" style="background: ${escapeHTML(puppy.color)}"></span>
           <span>${escapeHTML(puppy.name)}</span>
         </button>
       `
@@ -586,7 +590,7 @@ function renderGrowthChart(summaries) {
     : summaries.filter((s) => s.puppy.id === state.chartScope);
 
   if (visible.length === 0) {
-    svg.innerHTML = `<text x="360" y="170" text-anchor="middle" fill="#7f8781" font-size="14">Add a puppy to see projected growth curves.</text>`;
+    svg.innerHTML = `<text x="360" y="170" text-anchor="middle" fill="#94a3b8" font-size="14">Add a puppy to see projected growth curves.</text>`;
     el.chartSubtitle.textContent = 'No puppies added yet';
     chartInteractionData = null;
     return;
@@ -595,17 +599,15 @@ function renderGrowthChart(summaries) {
   const singleMode = visible.length === 1;
   el.legendBandItem.hidden = !singleMode;
   el.chartSubtitle.textContent = singleMode
-    ? `${visible[0].puppy.name} · ${visible[0].prediction.spec.name} (${visible[0].prediction.spec.sizeLabel} curve)`
-    : `Comparing ${visible.length} puppies across their breed growth curves`;
+    ? `${visible[0].puppy.name} · ${visible[0].prediction.spec.name}`
+    : `Comparing ${visible.length} puppies across their size growth curves`;
 
-  // Chart dimensions
   const W = 720;
   const H = 340;
   const pad = { top: 22, right: 26, bottom: 44, left: 54 };
   const plotW = W - pad.left - pad.right;
   const plotH = H - pad.top - pad.bottom;
 
-  // X range: weeks from 0 up to max chart weeks across visible puppies (and latest logged age)
   let maxWeeks = Math.max(...visible.map((s) => s.prediction.spec.profile.chartMaxWeeks));
   for (const s of visible) {
     if (s.prediction.latestAgeWeeks && s.prediction.latestAgeWeeks + 8 > maxWeeks) {
@@ -614,7 +616,6 @@ function renderGrowthChart(summaries) {
   }
   maxWeeks = Math.max(52, Math.min(130, maxWeeks));
 
-  // Y range in current display unit
   let rawMaxKg = 0;
   for (const s of visible) {
     rawMaxKg = Math.max(rawMaxKg, s.prediction.highKg, s.prediction.spec.maxKg);
@@ -623,13 +624,9 @@ function renderGrowthChart(summaries) {
     }
   }
   const yMaxUnit = niceAxisMax(Math.max(8, toDisplayUnit(rawMaxKg) * 1.1));
-  const yMinUnit = 0;
 
   const xScale = (w) => pad.left + (w / maxWeeks) * plotW;
-  const yScale = (kg) => {
-    const val = toDisplayUnit(kg);
-    return pad.top + plotH - ((val - yMinUnit) / (yMaxUnit - yMinUnit)) * plotH;
-  };
+  const yScale = (kg) => pad.top + plotH - (toDisplayUnit(kg) / yMaxUnit) * plotH;
 
   // Gridlines
   const ySteps = 5;
@@ -638,32 +635,27 @@ function renderGrowthChart(summaries) {
     const val = (yMaxUnit / ySteps) * i;
     const y = pad.top + plotH - (i / ySteps) * plotH;
     gridSvg += `
-      <line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="${i === 0 ? '#cec6b8' : '#ece7dc'}" stroke-width="1"/>
-      <text x="${pad.left - 10}" y="${y + 4}" text-anchor="end" fill="#7f8781" font-size="11.5" font-weight="500">${Math.round(val)}</text>
+      <line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="${i === 0 ? '#cbd5e1' : '#e2e8f0'}" stroke-width="1"/>
+      <text x="${pad.left - 10}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="11.5" font-weight="500">${Math.round(val)}</text>
     `;
   }
-
-  // Y unit title
-  gridSvg += `<text x="${pad.left - 10}" y="${pad.top - 8}" text-anchor="end" fill="#5a635d" font-size="11" font-weight="600">${state.unit}</text>`;
+  gridSvg += `<text x="${pad.left - 10}" y="${pad.top - 8}" text-anchor="end" fill="#475569" font-size="11" font-weight="600">${state.unit}</text>`;
 
   // X ticks
   const xTickStep = maxWeeks <= 60 ? 8 : maxWeeks <= 80 ? 12 : 16;
   const xTicks = [];
-  for (let w = 0; w <= maxWeeks; w += xTickStep) {
-    xTicks.push(w);
-  }
+  for (let w = 0; w <= maxWeeks; w += xTickStep) xTicks.push(w);
   if (xTicks[xTicks.length - 1] < maxWeeks - 4) xTicks.push(maxWeeks);
 
   for (const w of xTicks) {
     const x = xScale(w);
     const label = w === 0 ? 'Birth' : formatAgeShort(w);
     gridSvg += `
-      <line x1="${x}" y1="${pad.top + plotH}" x2="${x}" y2="${pad.top + plotH + 5}" stroke="#cec6b8" stroke-width="1"/>
-      <text x="${x}" y="${pad.top + plotH + 20}" text-anchor="middle" fill="#7f8781" font-size="11.5" font-weight="500">${label}</text>
+      <line x1="${x}" y1="${pad.top + plotH}" x2="${x}" y2="${pad.top + plotH + 5}" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="${x}" y="${pad.top + plotH + 20}" text-anchor="middle" fill="#64748b" font-size="11.5" font-weight="500">${label}</text>
     `;
   }
-
-  gridSvg += `<text x="${pad.left + plotW / 2}" y="${H - 6}" text-anchor="middle" fill="#7f8781" font-size="11" font-weight="600">Age</text>`;
+  gridSvg += `<text x="${pad.left + plotW / 2}" y="${H - 6}" text-anchor="middle" fill="#64748b" font-size="11" font-weight="600">Age</text>`;
 
   // Today marker(s)
   let todaySvg = '';
@@ -675,8 +667,8 @@ function renderGrowthChart(summaries) {
   if (singleMode && todayAges.length === 1) {
     const tx = xScale(todayAges[0].age);
     todaySvg = `
-      <line x1="${tx}" y1="${pad.top}" x2="${tx}" y2="${pad.top + plotH}" stroke="#7f8781" stroke-width="1.4" stroke-dasharray="2 4"/>
-      <text x="${Math.min(W - pad.right - 2, Math.max(pad.left + 2, tx + 5))}" y="${pad.top + 11}" fill="#5a635d" font-size="10.5" font-weight="600">Today</text>
+      <line x1="${tx}" y1="${pad.top}" x2="${tx}" y2="${pad.top + plotH}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="2 4"/>
+      <text x="${Math.min(W - pad.right - 2, Math.max(pad.left + 2, tx + 5))}" y="${pad.top + 11}" fill="#475569" font-size="10.5" font-weight="600">Today</text>
     `;
   } else if (todayAges.length > 0) {
     for (const t of todayAges) {
@@ -685,7 +677,7 @@ function renderGrowthChart(summaries) {
     }
   }
 
-  // Breed typical range band (single puppy focus only, keeps multi-puppy chart uncluttered)
+  // Size typical range band (single puppy focus only)
   const samples = 48;
   let bandSvg = '';
   if (singleMode) {
@@ -712,7 +704,6 @@ function renderGrowthChart(summaries) {
     }
     seriesSvg += `<path d="${pts.join(' ')}" fill="none" stroke="${escapeHTML(s.puppy.color)}" stroke-width="2.2" stroke-dasharray="6 5" stroke-linecap="round" stroke-opacity="0.88"/>`;
 
-    // Actual connecting line
     const agedEntries = s.entriesWithAge.filter((e) => e.ageWeeks !== null && e.ageWeeks >= 0);
     if (agedEntries.length >= 2) {
       const actualPath = agedEntries
@@ -721,23 +712,20 @@ function renderGrowthChart(summaries) {
       seriesSvg += `<path d="${actualPath}" fill="none" stroke="${escapeHTML(s.puppy.color)}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
     }
 
-    // Actual dots
     for (const e of agedEntries) {
       const cx = xScale(Math.min(maxWeeks, e.ageWeeks));
       const cy = yScale(e.weightKg);
       seriesSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.8" fill="${escapeHTML(s.puppy.color)}" stroke="#ffffff" stroke-width="2"/>`;
     }
 
-    // Adult target label at right edge
     const endX = xScale(maxWeeks);
     const endY = yScale(s.prediction.adultKg);
     seriesSvg += `<circle cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="3.2" fill="${escapeHTML(s.puppy.color)}" fill-opacity="0.65"/>`;
   }
 
-  // Interactive hover crosshair overlay elements
   const crosshairSvg = `
     <g id="chart-crosshair" style="display: none; pointer-events: none;">
-      <line id="crosshair-line" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + plotH}" stroke="#1e2421" stroke-opacity="0.28" stroke-width="1"/>
+      <line id="crosshair-line" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + plotH}" stroke="#0f172a" stroke-opacity="0.28" stroke-width="1"/>
       <g id="crosshair-dots"></g>
     </g>
     <rect id="chart-hit-area" x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor: crosshair;"/>
@@ -755,7 +743,7 @@ function renderGrowthChart(summaries) {
 
 function handleChartPointerMove(e) {
   if (!chartInteractionData) return;
-  const { W, pad, plotW, maxWeeks, xScale, yScale, visible, singleMode } = chartInteractionData;
+  const { W, pad, plotW, maxWeeks, yScale, visible, singleMode } = chartInteractionData;
   const rect = el.growthChart.getBoundingClientRect();
   const relX = ((e.clientX - rect.left) / rect.width) * W;
   const clampedX = Math.max(pad.left, Math.min(pad.left + plotW, relX));
@@ -771,14 +759,13 @@ function handleChartPointerMove(e) {
   line.setAttribute('x2', clampedX.toFixed(1));
 
   let dotsSvg = '';
-  let rowsHtml = `<div class="tooltip-age">Age ${escapeHTML(formatAgeWeeks(week))}</div>`;
+  let rowsHtml = `<div class="mb-1.5 border-b border-white/15 pb-1 font-semibold text-slate-200">Age ${escapeHTML(formatAgeWeeks(week))}</div>`;
 
   for (const s of visible) {
     const predKg = predictWeightAtAge(s.prediction, week);
     const cy = yScale(predKg);
     dotsSvg += `<circle cx="${clampedX.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="${escapeHTML(s.puppy.color)}" stroke="#fff" stroke-width="1.8"/>`;
 
-    // Find closest logged measurement within 1.5 weeks
     let nearest = null;
     let bestDist = 1.5;
     for (const entry of s.entriesWithAge) {
@@ -791,16 +778,16 @@ function handleChartPointerMove(e) {
     }
 
     rowsHtml += `
-      <div class="tooltip-row">
-        <span class="tooltip-label"><span class="tooltip-dot" style="background:${escapeHTML(s.puppy.color)}"></span>${escapeHTML(s.puppy.name)}</span>
-        <span class="tooltip-val">${escapeHTML(formatWeight(predKg))} est.</span>
+      <div class="mt-1 flex items-center justify-between gap-3">
+        <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full" style="background:${escapeHTML(s.puppy.color)}"></span>${escapeHTML(s.puppy.name)}</span>
+        <span class="font-semibold">${escapeHTML(formatWeight(predKg))} est.</span>
       </div>
     `;
     if (nearest) {
-      rowsHtml += `<div class="tooltip-sub">Actual (${escapeHTML(formatAgeWeeks(nearest.ageWeeks))}): <strong>${escapeHTML(formatWeight(nearest.weightKg))}</strong></div>`;
+      rowsHtml += `<div class="mt-0.5 text-[11px] text-slate-300">Actual (${escapeHTML(formatAgeWeeks(nearest.ageWeeks))}): <strong>${escapeHTML(formatWeight(nearest.weightKg))}</strong></div>`;
     } else if (singleMode) {
       const frac = growthFraction(s.prediction.spec.sizeId, week);
-      rowsHtml += `<div class="tooltip-sub">Breed range: ${escapeHTML(formatRange(s.prediction.spec.minKg * frac, s.prediction.spec.maxKg * frac))}</div>`;
+      rowsHtml += `<div class="mt-0.5 text-[11px] text-slate-300">Size range: ${escapeHTML(formatRange(s.prediction.spec.minKg * frac, s.prediction.spec.maxKg * frac))}</div>`;
     }
   }
 
@@ -808,7 +795,6 @@ function handleChartPointerMove(e) {
   el.chartTooltip.innerHTML = rowsHtml;
   el.chartTooltip.hidden = false;
 
-  // Position tooltip neatly inside chart stage
   const stageRect = el.chartStage.getBoundingClientRect();
   const pxX = ((clampedX / W) * rect.width) + (rect.left - stageRect.left);
   const tipW = el.chartTooltip.offsetWidth || 175;
@@ -836,21 +822,20 @@ function renderDetailSection(summaries) {
   const { puppy, prediction, entriesWithAge } = active;
   el.detailSwatch.style.setProperty('--puppy-color', puppy.color);
   el.detailForecastTitle.textContent = `${puppy.name}'s forecast`;
-  el.detailForecastSubtitle.textContent = `${prediction.spec.name} · ${prediction.spec.sizeLabel} growth curve`;
+  el.detailForecastSubtitle.textContent = `${prediction.spec.name} growth curve`;
 
   el.forecastSummary.innerHTML = `
-    <div class="forecast-top">
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
       <div>
-        <span class="stat-label">Predicted adult weight</span>
-        <span class="forecast-big">${escapeHTML(formatWeight(prediction.adultKg))}</span>
-        <span class="forecast-range"> (${escapeHTML(formatRange(prediction.lowKg, prediction.highKg))})</span>
+        <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Predicted adult weight</span>
+        <span class="text-2xl font-semibold text-slate-900 tabular-nums">${escapeHTML(formatWeight(prediction.adultKg))}</span>
+        <span class="ml-1 text-xs text-slate-500 tabular-nums">(${escapeHTML(formatRange(prediction.lowKg, prediction.highKg))})</span>
       </div>
-      <span class="confidence-tag">${escapeHTML(prediction.confidenceLabel)}</span>
+      <span class="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600">${escapeHTML(prediction.confidenceLabel)}</span>
     </div>
-    <p class="forecast-note">${escapeHTML(prediction.methodSummary)}</p>
+    <p class="mt-2 text-xs leading-relaxed text-slate-600">${escapeHTML(prediction.methodSummary)}</p>
   `;
 
-  // Milestones tailored to breed size
   const matureWk = prediction.spec.profile.matureWeeks;
   const milestoneWeeks = [8, 12, 16, 26, 39, 52];
   if (matureWk >= 68) milestoneWeeks.push(78);
@@ -859,7 +844,6 @@ function renderDetailSection(summaries) {
   const milestoneRows = milestoneWeeks.map((wk) => {
     const predKg = predictWeightAtAge(prediction, wk);
     const isAdult = Math.abs(wk - matureWk) <= 10 || wk === milestoneWeeks[milestoneWeeks.length - 1];
-    // Find nearest logged weight within 2 weeks
     let actual = null;
     let bestDist = 2.0;
     for (const e of entriesWithAge) {
@@ -872,32 +856,31 @@ function renderDetailSection(summaries) {
     }
 
     const statusBadge = actual
-      ? `<span class="status-label status-actual">Logged</span>`
+      ? '<span class="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">Logged</span>'
       : isAdult
-        ? `<span class="status-label status-adult">Est. adult</span>`
-        : `<span class="status-label status-upcoming">Upcoming</span>`;
+        ? '<span class="inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">Est. adult</span>'
+        : '<span class="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">Upcoming</span>';
 
     return `
-      <tr class="${isAdult ? 'is-adult-row' : ''}">
-        <td>${escapeHTML(formatAgeShort(wk))}</td>
-        <td>${escapeHTML(formatWeight(predKg))}</td>
-        <td>${actual ? escapeHTML(formatWeight(actual.weightKg)) : '—'}</td>
-        <td>${statusBadge}</td>
+      <tr class="${isAdult ? 'bg-slate-50 font-medium' : ''}">
+        <td class="py-2.5 pr-3 ${isAdult ? 'pl-2' : ''}">${escapeHTML(formatAgeShort(wk))}</td>
+        <td class="py-2.5 pr-3">${escapeHTML(formatWeight(predKg))}</td>
+        <td class="py-2.5 pr-3">${actual ? escapeHTML(formatWeight(actual.weightKg)) : '—'}</td>
+        <td class="py-2.5 text-right ${isAdult ? 'pr-2' : ''}">${statusBadge}</td>
       </tr>
     `;
   });
 
   el.milestonesTbody.innerHTML = milestoneRows.join('');
 
-  // History log (newest first)
   el.detailHistoryTitle.textContent = `${puppy.name}'s weight history`;
   el.historyCount.textContent = `${entriesWithAge.length} ${entriesWithAge.length === 1 ? 'entry' : 'entries'}`;
 
   if (entriesWithAge.length === 0) {
     el.historyContainer.innerHTML = `
-      <div class="empty-state">
-        <strong>No weigh-ins logged for ${escapeHTML(puppy.name)} yet</strong>
-        Use the quick form above to record a weight and start personalizing the growth forecast.
+      <div class="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-7 text-center text-xs text-slate-500">
+        <strong class="mb-1 block text-sm font-medium text-slate-800">No weigh-ins logged for ${escapeHTML(puppy.name)} yet</strong>
+        Use the form above to record a weight and start personalizing the forecast.
       </div>
     `;
     return;
@@ -907,33 +890,33 @@ function renderDetailSection(summaries) {
     .map((entry, idx) => {
       const prev = idx > 0 ? entriesWithAge[idx - 1] : null;
       let deltaHtml = '—';
-      let rateHtml = '—';
+      let rateHtml = '';
       if (prev) {
         const diffKg = entry.weightKg - prev.weightKg;
-        const cls = diffKg > 0.01 ? 'delta-positive' : diffKg < -0.01 ? 'delta-negative' : '';
+        const cls = diffKg > 0.01 ? 'font-medium text-emerald-700' : diffKg < -0.01 ? 'font-medium text-red-600' : 'text-slate-600';
         const sign = diffKg > 0 ? '+' : '';
         deltaHtml = `<span class="${cls}">${sign}${escapeHTML(formatWeight(diffKg))}</span>`;
         const days = Math.round((parseDateUTC(entry.date) - parseDateUTC(prev.date)) / (1000 * 60 * 60 * 24));
         if (days > 0) {
           const perWk = (diffKg / days) * 7;
-          rateHtml = `${perWk > 0 ? '+' : ''}${escapeHTML(formatWeight(perWk))}/wk`;
+          rateHtml = `<div class="text-[11px] text-slate-400">${perWk > 0 ? '+' : ''}${escapeHTML(formatWeight(perWk))}/wk</div>`;
         }
       }
 
       return `
         <tr>
-          <td>
-            <div>${escapeHTML(formatDateNice(entry.date))}</div>
-            ${entry.note ? `<span class="history-note" title="${escapeHTML(entry.note)}">${escapeHTML(entry.note)}</span>` : ''}
+          <td class="py-2.5 pr-3">
+            <div class="text-slate-900">${escapeHTML(formatDateNice(entry.date))}</div>
+            ${entry.note ? `<div class="max-w-[180px] truncate text-[11px] text-slate-400" title="${escapeHTML(entry.note)}">${escapeHTML(entry.note)}</div>` : ''}
           </td>
-          <td>${entry.ageWeeks !== null && entry.ageWeeks >= 0 ? escapeHTML(formatAgeWeeks(entry.ageWeeks)) : '—'}</td>
-          <td><strong>${escapeHTML(formatWeight(entry.weightKg))}</strong></td>
-          <td>
+          <td class="py-2.5 pr-3 text-slate-600">${entry.ageWeeks !== null && entry.ageWeeks >= 0 ? escapeHTML(formatAgeWeeks(entry.ageWeeks)) : '—'}</td>
+          <td class="py-2.5 pr-3 font-semibold text-slate-900">${escapeHTML(formatWeight(entry.weightKg))}</td>
+          <td class="py-2.5 pr-3">
             <div>${deltaHtml}</div>
-            ${rateHtml !== '—' ? `<span class="history-note">${rateHtml}</span>` : ''}
+            ${rateHtml}
           </td>
-          <td>
-            <button type="button" class="btn btn-ghost btn-sm" data-edit-entry="${escapeHTML(entry.id)}">Edit</button>
+          <td class="py-2.5 text-right">
+            <button type="button" class="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800" data-edit-entry="${escapeHTML(entry.id)}">Edit</button>
           </td>
         </tr>
       `;
@@ -942,18 +925,18 @@ function renderDetailSection(summaries) {
     .join('');
 
   el.historyContainer.innerHTML = `
-    <div class="table-wrap">
-      <table class="data-table" aria-label="Logged weights for ${escapeHTML(puppy.name)}">
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse text-sm tabular-nums" aria-label="Logged weights for ${escapeHTML(puppy.name)}">
         <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col">Age</th>
-            <th scope="col">Weight</th>
-            <th scope="col">Change</th>
-            <th scope="col"></th>
+          <tr class="border-b border-slate-200 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <th scope="col" class="pb-2 pr-3">Date</th>
+            <th scope="col" class="pb-2 pr-3">Age</th>
+            <th scope="col" class="pb-2 pr-3">Weight</th>
+            <th scope="col" class="pb-2 pr-3">Change</th>
+            <th scope="col" class="pb-2 text-right"></th>
           </tr>
         </thead>
-        <tbody>${rowsReversed}</tbody>
+        <tbody class="divide-y divide-slate-100">${rowsReversed}</tbody>
       </table>
     </div>
   `;
@@ -1041,8 +1024,8 @@ function populateColorPicker() {
     (c) => `
       <button
         type="button"
-        class="color-swatch-btn${dialogColor === c.hex ? ' is-active' : ''}"
-        style="--swatch-color: ${c.hex}"
+        class="color-swatch-btn h-6 w-6 rounded-full transition hover:scale-105${dialogColor === c.hex ? ' is-active' : ''}"
+        style="--swatch-color: ${c.hex}; background: ${c.hex}"
         data-color="${c.hex}"
         aria-label="${c.label}"
         title="${c.label}"
@@ -1068,58 +1051,33 @@ function updateSexButtons() {
   });
 }
 
-function populateBreedOptions(filterText = '', selectedId = 'mixed-medium') {
-  const q = filterText.trim().toLowerCase();
-  let html = '';
-  let foundSelected = false;
-
-  for (const group of BREED_GROUPS) {
-    const items = BREEDS.filter(
-      (b) => b.group === group && (
-        !q ||
-        b.name.toLowerCase().includes(q) ||
-        b.size.toLowerCase().includes(q) ||
-        (b.aliases && b.aliases.some((alias) => alias.includes(q)))
-      )
-    );
-    if (items.length === 0) continue;
-    html += `<optgroup label="${escapeHTML(group)}">`;
-    for (const b of items) {
-      const sel = b.id === selectedId ? ' selected' : '';
-      if (sel) foundSelected = true;
-      html += `<option value="${escapeHTML(b.id)}"${sel}>${escapeHTML(b.name)}</option>`;
-    }
-    html += '</optgroup>';
-  }
-
-  html += `<optgroup label="Custom"><option value="custom"${selectedId === 'custom' ? ' selected' : ''}>Custom breed &amp; adult weight…</option></optgroup>`;
-  if (selectedId === 'custom') foundSelected = true;
-
-  el.puppyBreedSelect.innerHTML = html;
-  if (!foundSelected && el.puppyBreedSelect.options.length > 0) {
-    el.puppyBreedSelect.selectedIndex = 0;
-  }
-  updateBreedPreview();
+function populateSizeOptions(selectedId = 'medium') {
+  const normalized = normalizeSizeId(selectedId);
+  const options = SIZE_LIST.map(
+    (s) => `<option value="${s.id}"${normalized === s.id ? ' selected' : ''}>${s.label} (${s.description})</option>`
+  );
+  options.push(`<option value="custom"${normalized === 'custom' ? ' selected' : ''}>Custom adult weight range…</option>`);
+  el.puppySizeSelect.innerHTML = options.join('');
+  updateSizePreview();
 }
 
-function updateBreedPreview() {
-  const breedId = el.puppyBreedSelect.value;
-  const isCustom = breedId === 'custom';
-  el.customBreedFields.hidden = !isCustom;
+function updateSizePreview() {
+  const sizeId = el.puppySizeSelect.value;
+  const isCustom = sizeId === 'custom';
+  el.customSizeFields.hidden = !isCustom;
 
   if (isCustom) {
-    el.breedPreviewHint.textContent = 'Set the growth curve speed and expected adult range below.';
+    el.sizePreviewHint.textContent = 'Set the growth curve speed and expected adult weight range below.';
     return;
   }
 
-  const tempSpec = resolveBreedSpec({ breedId, sex: dialogSex });
-  el.breedPreviewHint.textContent = `Typical adult weight: ${formatRange(tempSpec.minKg, tempSpec.maxKg)} · ${tempSpec.sizeLabel} curve (reaches ~90% at ${SIZE_PROFILES[tempSpec.sizeId].t90} wk)`;
+  const tempSpec = resolveSizeSpec({ sizeId, sex: dialogSex });
+  el.sizePreviewHint.textContent = `Typical adult weight: ${formatRange(tempSpec.minKg, tempSpec.maxKg)} · reaches ~90% at ${SIZE_PROFILES[tempSpec.sizeId].t90} wk`;
 }
 
 function openPuppyDialog(puppyId) {
   el.puppyFormError.hidden = true;
   el.deleteConfirmGroup.hidden = true;
-  el.breedSearchInput.value = '';
 
   const editing = puppyId ? state.puppies.find((p) => p.id === puppyId) : null;
   if (editing) {
@@ -1129,11 +1087,11 @@ function openPuppyDialog(puppyId) {
     el.puppyBirthdateInput.value = editing.birthDate || '';
     dialogSex = editing.sex;
     dialogColor = editing.color;
-    el.customBreedNameInput.value = editing.customBreedName || '';
+    el.customLabelInput.value = editing.customLabel || '';
     el.customSizeSelect.value = editing.customSize || 'medium';
     el.customMinInput.value = toDisplayUnit(editing.customMinKg).toFixed(1).replace(/\.0$/, '');
     el.customMaxInput.value = toDisplayUnit(editing.customMaxKg).toFixed(1).replace(/\.0$/, '');
-    populateBreedOptions('', editing.breedId);
+    populateSizeOptions(editing.sizeId);
     el.deletePuppyBtn.hidden = false;
   } else {
     el.puppyDialogTitle.textContent = 'Add puppy';
@@ -1142,11 +1100,11 @@ function openPuppyDialog(puppyId) {
     el.puppyBirthdateInput.value = '';
     dialogSex = 'unknown';
     dialogColor = PUPPY_COLORS[state.puppies.length % PUPPY_COLORS.length].hex;
-    el.customBreedNameInput.value = '';
+    el.customLabelInput.value = '';
     el.customSizeSelect.value = 'medium';
-    el.customMinInput.value = Math.round(toDisplayUnit(lbToKg(30)));
-    el.customMaxInput.value = Math.round(toDisplayUnit(lbToKg(55)));
-    populateBreedOptions('', 'mixed-medium');
+    el.customMinInput.value = Math.round(toDisplayUnit(lbToKg(26)));
+    el.customMaxInput.value = Math.round(toDisplayUnit(lbToKg(54)));
+    populateSizeOptions('medium');
     el.deletePuppyBtn.hidden = true;
   }
 
@@ -1167,13 +1125,13 @@ function handlePuppyFormSubmit(e) {
     return;
   }
 
-  const breedId = el.puppyBreedSelect.value || 'mixed-medium';
+  const sizeId = el.puppySizeSelect.value || 'medium';
   const birthDate = el.puppyBirthdateInput.value;
   const customSize = el.customSizeSelect.value;
   let customMinKg = lbToKg(SIZE_PROFILES[customSize].defaultMinLb);
   let customMaxKg = lbToKg(SIZE_PROFILES[customSize].defaultMaxLb);
 
-  if (breedId === 'custom') {
+  if (sizeId === 'custom') {
     const minVal = parseFloat(el.customMinInput.value);
     const maxVal = parseFloat(el.customMaxInput.value);
     if (!Number.isFinite(minVal) || !Number.isFinite(maxVal) || minVal <= 0 || maxVal < minVal) {
@@ -1192,8 +1150,8 @@ function handlePuppyFormSubmit(e) {
       puppy.birthDate = birthDate;
       puppy.sex = dialogSex;
       puppy.color = dialogColor;
-      puppy.breedId = breedId;
-      puppy.customBreedName = el.customBreedNameInput.value.trim();
+      puppy.sizeId = sizeId;
+      puppy.customLabel = el.customLabelInput.value.trim();
       puppy.customSize = customSize;
       puppy.customMinKg = customMinKg;
       puppy.customMaxKg = customMaxKg;
@@ -1206,8 +1164,8 @@ function handlePuppyFormSubmit(e) {
       birthDate,
       sex: dialogSex,
       color: dialogColor,
-      breedId,
-      customBreedName: el.customBreedNameInput.value.trim(),
+      sizeId,
+      customLabel: el.customLabelInput.value.trim(),
       customSize,
       customMinKg,
       customMaxKg,
@@ -1309,7 +1267,7 @@ function loadSampleData() {
   const biscuitBirth = addDaysISO(today, -112); // 16 weeks old
 
   state = {
-    version: 1,
+    version: 2,
     unit: state.unit,
     activePuppyId: 'sample-maple',
     chartScope: 'all',
@@ -1317,14 +1275,14 @@ function loadSampleData() {
       {
         id: 'sample-maple',
         name: 'Maple',
-        breedId: 'golden-retriever',
+        sizeId: 'large',
         sex: 'female',
         birthDate: mapleBirth,
         color: PUPPY_COLORS[0].hex,
-        customBreedName: '',
+        customLabel: '',
         customSize: 'large',
-        customMinKg: lbToKg(55),
-        customMaxKg: lbToKg(65),
+        customMinKg: lbToKg(52),
+        customMaxKg: lbToKg(78),
         entries: [
           { id: generateId('w'), date: addDaysISO(mapleBirth, 56), weightKg: lbToKg(10.8), note: 'Gotcha day' },
           { id: generateId('w'), date: addDaysISO(mapleBirth, 77), weightKg: lbToKg(16.4), note: 'First vet check' },
@@ -1336,16 +1294,16 @@ function loadSampleData() {
       {
         id: 'sample-biscuit',
         name: 'Biscuit',
-        breedId: 'french-bulldog',
+        sizeId: 'small',
         sex: 'male',
         birthDate: biscuitBirth,
         color: PUPPY_COLORS[1].hex,
-        customBreedName: '',
+        customLabel: '',
         customSize: 'small',
-        customMinKg: lbToKg(20),
-        customMaxKg: lbToKg(28),
+        customMinKg: lbToKg(14),
+        customMaxKg: lbToKg(25),
         entries: [
-          { id: generateId('w'), date: addDaysISO(biscuitBirth, 56), weightKg: lbToKg(6.1), note: 'Home from breeder' },
+          { id: generateId('w'), date: addDaysISO(biscuitBirth, 56), weightKg: lbToKg(6.1), note: 'Came home' },
           { id: generateId('w'), date: addDaysISO(biscuitBirth, 77), weightKg: lbToKg(8.9), note: '' },
           { id: generateId('w'), date: addDaysISO(biscuitBirth, 98), weightKg: lbToKg(12.2), note: 'Vet check' },
           { id: generateId('w'), date: addDaysISO(biscuitBirth, 110), weightKg: lbToKg(14.1), note: '' },
@@ -1356,7 +1314,7 @@ function loadSampleData() {
 
   saveState();
   renderAll();
-  showToast('Loaded example data for Maple and Biscuit');
+  showToast('Loaded sample data for Maple and Biscuit');
 }
 
 function downloadFile(filename, content, mimeType) {
@@ -1379,10 +1337,10 @@ function exportJSON() {
 
 function exportCSV() {
   const csvEsc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
-  const lines = [['Puppy', 'Breed', 'Sex', 'BirthDate', 'Date', 'AgeWeeks', 'WeightLb', 'WeightKg', 'Note'].join(',')];
+  const lines = [['Puppy', 'Size', 'Sex', 'BirthDate', 'Date', 'AgeWeeks', 'WeightLb', 'WeightKg', 'Note'].join(',')];
 
   for (const puppy of state.puppies) {
-    const spec = resolveBreedSpec(puppy);
+    const spec = resolveSizeSpec(puppy);
     const entries = getEntriesWithAge(puppy);
     for (const e of entries) {
       lines.push(
@@ -1501,16 +1459,13 @@ function bindEvents() {
   el.puppyCancelBtn.addEventListener('click', () => el.puppyDialog.close());
   el.puppyForm.addEventListener('submit', handlePuppyFormSubmit);
 
-  el.breedSearchInput.addEventListener('input', () => {
-    populateBreedOptions(el.breedSearchInput.value, el.puppyBreedSelect.value);
-  });
-  el.puppyBreedSelect.addEventListener('change', updateBreedPreview);
+  el.puppySizeSelect.addEventListener('change', updateSizePreview);
 
   document.querySelectorAll('.seg-btn[data-sex]').forEach((btn) => {
     btn.addEventListener('click', () => {
       dialogSex = btn.dataset.sex;
       updateSexButtons();
-      updateBreedPreview();
+      updateSizePreview();
     });
   });
 
@@ -1530,7 +1485,6 @@ function bindEvents() {
   el.entryForm.addEventListener('submit', handleEntryFormSubmit);
   el.deleteEntryBtn.addEventListener('click', deleteCurrentEntry);
 
-  // Close dialogs on backdrop click
   [el.puppyDialog, el.entryDialog].forEach((dlg) => {
     dlg.addEventListener('click', (e) => {
       if (e.target === dlg) dlg.close();
