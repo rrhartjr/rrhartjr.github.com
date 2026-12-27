@@ -145,27 +145,12 @@ function ageWeeksBetween(birthISO, targetISO) {
 
 function formatAgeWeeks(weeks) {
   if (!Number.isFinite(weeks) || weeks < 0) return '—';
-  if (weeks < 16) {
-    const whole = Math.floor(weeks);
-    const days = Math.round((weeks - whole) * 7);
-    if (days === 7) return `${whole + 1} wk`;
-    return days > 0 ? `${whole} wk ${days} d` : `${whole} wk`;
-  }
-  if (weeks < 52) {
-    return `${weeks.toFixed(weeks % 1 === 0 ? 0 : 1)} wk`;
-  }
-  const months = Math.round(weeks / 4.345);
-  if (months < 24) return `${months} mo`;
-  const years = (weeks / 52.14).toFixed(1).replace(/\.0$/, '');
-  return `${years} yr`;
+  const rounded = Math.round(weeks * 10) / 10;
+  return `${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)} wk`;
 }
 
 function formatAgeShort(weeks) {
-  if (weeks >= 52 && Math.abs(weeks - 52) < 1) return '12 mo';
-  if (Math.abs(weeks - 26) < 0.8) return '6 mo';
-  if (Math.abs(weeks - 39) < 0.8) return '9 mo';
-  if (Math.abs(weeks - 78) < 1.2) return '18 mo';
-  if (Math.abs(weeks - 104) < 1.5) return '24 mo';
+  if (!Number.isFinite(weeks) || weeks < 0) return '—';
   return `${Math.round(weeks)} wk`;
 }
 
@@ -819,7 +804,7 @@ function renderDetailSection(summaries) {
   }
   el.detailSection.hidden = false;
 
-  const { puppy, prediction, entriesWithAge } = active;
+  const { puppy, prediction, entriesWithAge, currentAgeWeeks } = active;
   el.detailSwatch.style.setProperty('--puppy-color', puppy.color);
   el.detailForecastTitle.textContent = `${puppy.name}'s forecast`;
   el.detailForecastSubtitle.textContent = `${prediction.spec.name} growth curve`;
@@ -855,11 +840,14 @@ function renderDetailSection(summaries) {
       }
     }
 
+    const isPast = currentAgeWeeks !== null && wk < currentAgeWeeks;
     const statusBadge = actual
       ? '<span class="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">Logged</span>'
-      : isAdult
+      : isAdult && !isPast
         ? '<span class="inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">Est. adult</span>'
-        : '<span class="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">Upcoming</span>';
+        : isPast
+          ? '<span class="inline-block rounded-full bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-400">Not logged</span>'
+          : '<span class="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">Upcoming</span>';
 
     return `
       <tr class="${isAdult ? 'bg-slate-50 font-medium' : ''}">
