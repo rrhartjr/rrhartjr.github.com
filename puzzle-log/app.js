@@ -1,5 +1,4 @@
 import {
-  clearAllCloudPuzzles,
   createPuzzleId,
   deleteCloudPuzzle,
   estimateCloudBytes,
@@ -22,6 +21,7 @@ import {
   formatBytes,
   stopMediaStream,
 } from './media.js';
+import { ImageCropper } from './cropper.js';
 import {
   decodeBarcodeFromFile,
   inferBarcodeFormat,
@@ -77,12 +77,13 @@ const state = {
   cameraStream: null,
   cameraFacing: 'environment',
   cameraPendingPhoto: null,
+  cropper: null,
   toastTimer: null,
 };
 
 // DOM References
 const el = {
-  // Header, Auth & Data menu
+  // Header & Auth
   signInBtn: document.getElementById('sign-in-btn'),
   accountPill: document.getElementById('account-pill'),
   syncDot: document.getElementById('sync-dot'),
@@ -97,14 +98,6 @@ const el = {
 
   checkBarcodeBtn: document.getElementById('check-barcode-btn'),
   logPuzzleBtn: document.getElementById('log-puzzle-btn'),
-  dataMenuBtn: document.getElementById('data-menu-btn'),
-  dataMenu: document.getElementById('data-menu'),
-  loadSampleBtn: document.getElementById('load-sample-btn'),
-  exportJsonBtn: document.getElementById('export-json-btn'),
-  exportCsvBtn: document.getElementById('export-csv-btn'),
-  importJsonBtn: document.getElementById('import-json-btn'),
-  importFileInput: document.getElementById('import-file-input'),
-  clearDataBtn: document.getElementById('clear-data-btn'),
 
   // Stats
   statsStrip: document.getElementById('stats-strip'),
@@ -162,6 +155,7 @@ const el = {
   photoPreviewWrap: document.getElementById('photo-preview-wrap'),
   photoPreviewImg: document.getElementById('photo-preview-img'),
   photoMetaHint: document.getElementById('photo-meta-hint'),
+  cropPhotoBtn: document.getElementById('crop-photo-btn'),
   retakePhotoBtn: document.getElementById('retake-photo-btn'),
   removePhotoBtn: document.getElementById('remove-photo-btn'),
   photoFileInput: document.getElementById('photo-file-input'),
@@ -216,7 +210,21 @@ const el = {
   cameraCancelBtn: document.getElementById('camera-cancel-btn'),
   cameraConfirmControls: document.getElementById('camera-confirm-controls'),
   cameraRetakeBtn: document.getElementById('camera-retake-btn'),
+  cameraCropPhotoBtn: document.getElementById('camera-crop-photo-btn'),
   cameraUsePhotoBtn: document.getElementById('camera-use-photo-btn'),
+
+  // Crop & Rotate Dialog
+  cropDialog: document.getElementById('crop-dialog'),
+  cropDialogClose: document.getElementById('crop-dialog-close'),
+  cropSourceCanvas: document.getElementById('crop-source-canvas'),
+  cropBox: document.getElementById('crop-box'),
+  cropAspectChips: document.getElementById('crop-aspect-chips'),
+  cropDimsLabel: document.getElementById('crop-dims-label'),
+  cropRotateLeftBtn: document.getElementById('crop-rotate-left-btn'),
+  cropRotateRightBtn: document.getElementById('crop-rotate-right-btn'),
+  cropResetBtn: document.getElementById('crop-reset-btn'),
+  cropCancelBtn: document.getElementById('crop-cancel-btn'),
+  cropApplyBtn: document.getElementById('crop-apply-btn'),
 
   // Detail Dialog
   detailDialog: document.getElementById('detail-dialog'),
@@ -1416,130 +1424,58 @@ async function downloadDetailPhoto() {
   a.remove();
 }
 
-// Export / Import / Samples
-function downloadFile(filename, content, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+// Photo Crop & Rotate Dialog
+const ASPECT_RATIOS = {
+  free: null,
+  '4:3': 4 / 3,
+  '3:2': 3 / 2,
+  '1:1': 1,
+  '16:9': 16 / 9,
+};
+
+function syncCropAspectChips(activeKey) {
+  el.cropAspectChips.querySelectorAll('.chip-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.aspect === activeKey);
+  });
 }
 
-async function exportJsonBackup() {
-  if (state.puzzles.length === 0) {
-    showToast('No puzzles to export yet.');
+async function openCropDialog(photoDataUrl) {
+  const src = photoDataUrl || state.draftPhoto?.photoDataUrl || state.draftPhoto?.thumbDataUrl;
+  if (!src) {
+    showToast('Add a photo first before cropping.');
     return;
   }
 
-  showToast('Preparing backup with photos…');
-  const exported = [];
-  for (const p of state.puzzles) {
-    let fullPhoto = p.photoDataUrl;
-    if (!fullPhoto && p.hasPhoto && state.user) {
-      try {
-        fullPhoto = await fetchPuzzlePhoto(p.id);
-      } catch {
-        fullPhoto = '';
-      }
-    }
-    exported.push({
-      id: p.id,
-      barcode: p.barcode,
-      barcodeFormat: p.barcodeFormat,
-      title: p.title,
-      brand: p.brand,
-      pieces: p.pieces,
-      completedDate: p.completedDate,
-      rating: p.rating,
-      missingPieces: p.missingPieces,
-      notes: p.notes,
-      thumbDataUrl: p.thumbDataUrl,
-      photoDataUrl: fullPhoto || p.thumbDataUrl || '',
-      createdAt: p.createdAt,
-      updatedAt: p.updatedAt,
+  if (!state.cropper) {
+    state.cropper = new ImageCropper({
+      canvasEl: el.cropSourceCanvas,
+      boxEl: el.cropBox,
+      dimsLabelEl: el.cropDimsLabel,
     });
   }
 
-  const payload = {
-    app: 'puzzle-log',
-    version: 2,
-    exportedAt: new Date().toISOString(),
-    puzzles: exported,
-  };
-  downloadFile(
-    `puzzle-log-backup-${todayLocalIso()}.json`,
-    JSON.stringify(payload, null, 2),
-    'application/json'
-  );
-  showToast(`Exported ${exported.length} puzzles (with photos)`);
-}
-
-function csvEscape(value) {
-  const str = String(value ?? '');
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  syncCropAspectChips('free');
+  if (!el.cropDialog.open) {
+    el.cropDialog.showModal();
   }
-  return str;
-}
-
-function exportCsvLog() {
-  if (state.puzzles.length === 0) {
-    showToast('No puzzles to export yet.');
-    return;
-  }
-  const headers = [
-    'Date Completed',
-    'Title',
-    'Brand',
-    'Pieces',
-    'ISBN / Barcode',
-    'Format',
-    'Rating',
-    'Missing Pieces',
-    'Notes',
-    'Has Photo',
-  ];
-  const sorted = [...state.puzzles].sort((a, b) => b.completedDate.localeCompare(a.completedDate));
-  const rows = sorted.map((p) => [
-    p.completedDate,
-    p.title,
-    p.brand,
-    p.pieces ?? '',
-    p.barcode,
-    p.barcodeFormat,
-    p.rating || '',
-    p.missingPieces || 0,
-    p.notes,
-    (p.hasPhoto || p.thumbDataUrl) ? 'Yes' : 'No',
-  ].map(csvEscape).join(','));
-
-  const csv = [headers.join(','), ...rows].join('\n');
-  downloadFile(`puzzle-log-${todayLocalIso()}.csv`, csv, 'text/csv;charset=utf-8');
-  showToast(`Exported ${sorted.length} rows to CSV`);
-}
-
-async function importJsonBackup(file) {
-  if (!file) return;
-  const user = await ensureSignedIn();
-  if (!user) return;
 
   try {
-    const text = await file.text();
-    const parsed = JSON.parse(text);
-    const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.puzzles) ? parsed.puzzles : null);
-    if (!list || list.length === 0) {
-      showToast('Backup file contained no puzzle entries.');
-      return;
-    }
-
-    await saveManyCloudPuzzles(user, list, state.puzzles);
-    showToast(`Imported ${list.length} ${list.length === 1 ? 'puzzle' : 'puzzles'} to Firestore`);
+    await state.cropper.loadFromDataUrl(src);
   } catch (err) {
-    handleCloudError(err, err.message || 'Could not import backup file.');
+    el.cropDialog.close();
+    showToast(err.message || 'Could not open photo for cropping.');
+  }
+}
+
+function applyCropAndClose() {
+  if (!state.cropper) return;
+  try {
+    const cropped = state.cropper.exportCropped();
+    setDraftPhoto(cropped, { markChanged: true });
+    el.cropDialog.close();
+    showToast(`Photo updated (${cropped.width}×${cropped.height}, ${formatBytes(cropped.approxBytes)})`);
+  } catch (err) {
+    showToast(err.message || 'Could not apply crop.');
   }
 }
 
@@ -1556,27 +1492,6 @@ async function loadSamples() {
   }
 }
 
-async function resetAllData() {
-  if (!state.user) {
-    showToast('Sign in first to manage cloud data.');
-    return;
-  }
-  if (state.puzzles.length === 0) {
-    showToast('Puzzle log is already empty.');
-    return;
-  }
-  const ok = window.confirm(`Delete all ${state.puzzles.length} puzzles and photos from Firestore? Export a JSON backup first if you want to keep a copy.`);
-  if (!ok) return;
-
-  try {
-    await clearAllCloudPuzzles(state.puzzles);
-    resetFilters();
-    showToast('All puzzle log data cleared');
-  } catch (err) {
-    handleCloudError(err, 'Could not clear data.');
-  }
-}
-
 function resetFilters() {
   state.search = '';
   state.year = 'all';
@@ -1585,11 +1500,6 @@ function resetFilters() {
   el.filterYear.value = 'all';
   el.filterPieces.value = 'all';
   renderCollection();
-}
-
-function setDataMenuOpen(open) {
-  el.dataMenu.hidden = !open;
-  el.dataMenuBtn.setAttribute('aria-expanded', String(open));
 }
 
 // Event Wiring
@@ -1614,33 +1524,6 @@ function bindEvents() {
   el.emptyScanLogBtn.addEventListener('click', () => openPuzzleDialog({ launchScanner: true }));
   el.emptyManualLogBtn.addEventListener('click', () => openPuzzleDialog());
   el.emptySampleBtn.addEventListener('click', loadSamples);
-
-  // Data Menu
-  el.dataMenuBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setDataMenuOpen(el.dataMenu.hidden);
-  });
-  document.addEventListener('click', (e) => {
-    if (!el.dataMenu.hidden && !el.dataMenu.contains(e.target) && e.target !== el.dataMenuBtn) {
-      setDataMenuOpen(false);
-    }
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !el.dataMenu.hidden) {
-      setDataMenuOpen(false);
-    }
-  });
-
-  el.loadSampleBtn.addEventListener('click', () => { setDataMenuOpen(false); loadSamples(); });
-  el.exportJsonBtn.addEventListener('click', () => { setDataMenuOpen(false); exportJsonBackup(); });
-  el.exportCsvBtn.addEventListener('click', () => { setDataMenuOpen(false); exportCsvLog(); });
-  el.importJsonBtn.addEventListener('click', () => { setDataMenuOpen(false); el.importFileInput.click(); });
-  el.importFileInput.addEventListener('change', () => {
-    const file = el.importFileInput.files?.[0];
-    el.importFileInput.value = '';
-    importJsonBackup(file);
-  });
-  el.clearDataBtn.addEventListener('click', () => { setDataMenuOpen(false); resetAllData(); });
 
   // Toolbar Filters & View
   el.searchInput.addEventListener('input', () => {
@@ -1711,6 +1594,7 @@ function bindEvents() {
   // Photo Inputs & Dropzone
   el.takePhotoBtn.addEventListener('click', openCameraDialog);
   el.uploadPhotoBtn.addEventListener('click', () => el.photoFileInput.click());
+  el.cropPhotoBtn.addEventListener('click', () => openCropDialog());
   el.retakePhotoBtn.addEventListener('click', () => el.photoFileInput.click());
   el.removePhotoBtn.addEventListener('click', () => setDraftPhoto(null, { markChanged: true }));
 
@@ -1805,6 +1689,14 @@ function bindEvents() {
   });
   el.cameraShutterBtn.addEventListener('click', capturePhotoFromVideo);
   el.cameraRetakeBtn.addEventListener('click', startPhotoCamera);
+  el.cameraCropPhotoBtn.addEventListener('click', () => {
+    const pending = state.cameraPendingPhoto;
+    if (pending) {
+      setDraftPhoto(pending, { markChanged: true });
+      closeCameraDialog();
+      openCropDialog(pending.photoDataUrl);
+    }
+  });
   el.cameraUsePhotoBtn.addEventListener('click', () => {
     if (state.cameraPendingPhoto) {
       setDraftPhoto(state.cameraPendingPhoto, { markChanged: true });
@@ -1812,6 +1704,25 @@ function bindEvents() {
     }
     closeCameraDialog();
   });
+
+  // Crop & Rotate Dialog
+  el.cropDialogClose.addEventListener('click', () => el.cropDialog.close());
+  el.cropCancelBtn.addEventListener('click', () => el.cropDialog.close());
+  closeDialogOnBackdropClick(el.cropDialog);
+  el.cropAspectChips.addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip-btn');
+    if (!btn || !state.cropper) return;
+    const key = btn.dataset.aspect;
+    syncCropAspectChips(key);
+    state.cropper.setAspectRatio(ASPECT_RATIOS[key] ?? null);
+  });
+  el.cropRotateLeftBtn.addEventListener('click', () => state.cropper?.rotate(-90));
+  el.cropRotateRightBtn.addEventListener('click', () => state.cropper?.rotate(90));
+  el.cropResetBtn.addEventListener('click', () => {
+    syncCropAspectChips('free');
+    state.cropper?.reset();
+  });
+  el.cropApplyBtn.addEventListener('click', applyCropAndClose);
 
   // Detail Dialog
   el.detailDialogClose.addEventListener('click', () => el.detailDialog.close());

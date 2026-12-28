@@ -55,25 +55,6 @@
           </svg>
           <span>Log puzzle</span>
         </button>
-
-        <div class="menu-wrapper">
-          <button type="button" id="data-menu-btn" class="btn btn-secondary" aria-expanded="false" aria-controls="data-menu">
-            <span>Data</span>
-            <svg class="icon-sm" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <div id="data-menu" class="dropdown-menu" hidden role="menu">
-            <button type="button" id="load-sample-btn" class="dropdown-item" role="menuitem">Load sample puzzles</button>
-            <div class="dropdown-divider"></div>
-            <button type="button" id="export-json-btn" class="dropdown-item" role="menuitem">Export backup (JSON + photos)</button>
-            <button type="button" id="export-csv-btn" class="dropdown-item" role="menuitem">Export log (CSV)</button>
-            <button type="button" id="import-json-btn" class="dropdown-item" role="menuitem">Import backup (JSON)</button>
-            <div class="dropdown-divider"></div>
-            <button type="button" id="clear-data-btn" class="dropdown-item dropdown-item-danger" role="menuitem">Reset all data</button>
-          </div>
-          <input type="file" id="import-file-input" accept="application/json,.json" hidden>
-        </div>
       </div>
     </header>
 
@@ -343,7 +324,13 @@
               </div>
               <div class="photo-preview-actions">
                 <span id="photo-meta-hint" class="photo-zone-hint"></span>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                  <button type="button" id="crop-photo-btn" class="btn btn-secondary btn-sm">
+                    <svg class="icon-sm" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M4.5 2v8.5a1 1 0 0 0 1 1H14M2 4.5h8.5a1 1 0 0 1 1 1V14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                    </svg>
+                    <span>Crop / Rotate</span>
+                  </button>
                   <button type="button" id="retake-photo-btn" class="btn btn-secondary btn-sm">Replace</button>
                   <button type="button" id="remove-photo-btn" class="btn btn-danger-ghost btn-sm">Remove</button>
                 </div>
@@ -525,7 +512,81 @@
 
         <div id="camera-confirm-controls" class="camera-shutter-bar" hidden>
           <button type="button" id="camera-retake-btn" class="btn btn-secondary">Retake</button>
+          <button type="button" id="camera-crop-photo-btn" class="btn btn-secondary">Crop</button>
           <button type="button" id="camera-use-photo-btn" class="btn btn-primary">Use photo</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Photo Crop & Rotate Dialog -->
+  <dialog id="crop-dialog" class="app-dialog" aria-labelledby="crop-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <div>
+          <h2 id="crop-dialog-title" class="dialog-title">Crop &amp; rotate photo</h2>
+          <p class="page-subtitle" style="margin-top:2px;font-size:12px;">Drag the corners or edges to frame your completed puzzle, or rotate to straighten.</p>
+        </div>
+        <button type="button" id="crop-dialog-close" class="dialog-close" aria-label="Close cropper">
+          <svg class="icon" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M4.5 4.5L13.5 13.5M13.5 4.5L4.5 13.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="dialog-body">
+        <div class="crop-stage">
+          <div class="crop-canvas-wrap">
+            <canvas id="crop-source-canvas" class="crop-source-canvas"></canvas>
+            <div id="crop-box" class="crop-box" role="application" aria-label="Crop selection area">
+              <span class="crop-grid-line crop-grid-h1" aria-hidden="true"></span>
+              <span class="crop-grid-line crop-grid-h2" aria-hidden="true"></span>
+              <span class="crop-grid-line crop-grid-v1" aria-hidden="true"></span>
+              <span class="crop-grid-line crop-grid-v2" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-nw" data-handle="nw" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-ne" data-handle="ne" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-sw" data-handle="sw" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-se" data-handle="se" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-n" data-handle="n" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-s" data-handle="s" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-w" data-handle="w" aria-hidden="true"></span>
+              <span class="crop-handle crop-handle-e" data-handle="e" aria-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="crop-toolbar">
+          <div class="chip-row" id="crop-aspect-chips" style="margin-top:0;" role="group" aria-label="Crop aspect ratio">
+            <button type="button" class="chip-btn is-active" data-aspect="free">Free</button>
+            <button type="button" class="chip-btn" data-aspect="4:3">4:3</button>
+            <button type="button" class="chip-btn" data-aspect="3:2">3:2</button>
+            <button type="button" class="chip-btn" data-aspect="1:1">1:1</button>
+            <button type="button" class="chip-btn" data-aspect="16:9">16:9</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+            <span id="crop-dims-label" class="crop-dims"></span>
+            <button type="button" id="crop-rotate-left-btn" class="btn btn-secondary btn-sm" title="Rotate 90° counter-clockwise">
+              <svg class="icon-sm" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.5 6.5H2V4M2.4 6.2A5.5 5.5 0 1 1 3.6 11.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Left</span>
+            </button>
+            <button type="button" id="crop-rotate-right-btn" class="btn btn-secondary btn-sm" title="Rotate 90° clockwise">
+              <svg class="icon-sm" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M11.5 6.5H14V4M13.6 6.2A5.5 5.5 0 1 0 12.4 11.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Right</span>
+            </button>
+            <button type="button" id="crop-reset-btn" class="btn btn-ghost btn-sm">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <span style="font-size:12px;color:var(--ink-muted);">Tip: Use Free to match any puzzle dimensions.</span>
+        <div class="dialog-footer-right">
+          <button type="button" id="crop-cancel-btn" class="btn btn-secondary">Cancel</button>
+          <button type="button" id="crop-apply-btn" class="btn btn-primary">Apply</button>
         </div>
       </div>
     </div>
