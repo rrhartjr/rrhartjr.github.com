@@ -1,14 +1,21 @@
 import {
-  clearAllPuzzles,
+  clearAllCloudPuzzles,
   createPuzzleId,
-  deletePuzzle,
-  estimateStorageBytes,
-  loadPuzzles,
-  normalizePuzzleRecord,
-  saveManyPuzzles,
-  savePuzzle,
+  deleteCloudPuzzle,
+  estimateCloudBytes,
+  fetchPuzzlePhoto,
+  getCurrentUser,
+  getStandaloneUrl,
+  initFirebase,
+  isEmbeddedWebview,
+  saveCloudPuzzle,
+  saveManyCloudPuzzles,
+  signInWithGoogle,
+  signOutUser,
+  subscribeUserPuzzles,
   todayLocalIso,
-} from './storage.js';
+  watchAuth,
+} from './firebase.js';
 import {
   compressImageFile,
   compressVideoFrame,
@@ -48,6 +55,10 @@ const VIEW_PREF_KEY = 'puzzle_log_view_pref';
 
 // Application State
 const state = {
+  user: null,
+  authReady: false,
+  unsubscribePuzzles: null,
+  fromCache: false,
   puzzles: [],
   search: '',
   year: 'all',
@@ -56,6 +67,7 @@ const state = {
   view: localStorage.getItem(VIEW_PREF_KEY) === 'list' ? 'list' : 'grid',
   activeDetailId: null,
   draftPhoto: null, // { photoDataUrl, thumbDataUrl, approxBytes, width, height }
+  draftPhotoChanged: false,
   draftRating: 0,
   scannerMode: 'form', // 'form' | 'check'
   scannerStream: null,
@@ -70,7 +82,19 @@ const state = {
 
 // DOM References
 const el = {
-  // Header & Data menu
+  // Header, Auth & Data menu
+  signInBtn: document.getElementById('sign-in-btn'),
+  accountPill: document.getElementById('account-pill'),
+  syncDot: document.getElementById('sync-dot'),
+  accountAvatar: document.getElementById('account-avatar'),
+  accountEmail: document.getElementById('account-email'),
+  signOutBtn: document.getElementById('sign-out-btn'),
+  authBanner: document.getElementById('auth-banner'),
+  authBannerText: document.getElementById('auth-banner-text'),
+  openInBrowserLink: document.getElementById('open-in-browser-link'),
+  authBannerSigninBtn: document.getElementById('auth-banner-signin-btn'),
+  authBannerDismissBtn: document.getElementById('auth-banner-dismiss-btn'),
+
   checkBarcodeBtn: document.getElementById('check-barcode-btn'),
   logPuzzleBtn: document.getElementById('log-puzzle-btn'),
   dataMenuBtn: document.getElementById('data-menu-btn'),
@@ -110,6 +134,7 @@ const el = {
 
   // Empty & Collection
   emptyState: document.getElementById('empty-state'),
+  emptySigninBtn: document.getElementById('empty-signin-btn'),
   emptyScanLogBtn: document.getElementById('empty-scan-log-btn'),
   emptyManualLogBtn: document.getElementById('empty-manual-log-btn'),
   emptySampleBtn: document.getElementById('empty-sample-btn'),
@@ -252,7 +277,20 @@ function showToast(message) {
   el.toast.hidden = false;
   state.toastTimer = window.setTimeout(() => {
     el.toast.hidden = true;
-  }, 3000);
+  }, 3200);
+}
+
+function showAuthBanner(message, { isError = false, showOpenInBrowser = false, showSignIn = false } = {}) {
+  el.authBannerText.textContent = message;
+  el.authBanner.classList.toggle('is-error', isError);
+  el.openInBrowserLink.href = getStandaloneUrl().toString();
+  el.openInBrowserLink.hidden = !showOpenInBrowser;
+  el.authBannerSigninBtn.hidden = !showSignIn;
+  el.authBanner.hidden = false;
+}
+
+function hideAuthBanner() {
+  el.authBanner.hidden = true;
 }
 
 function closeDialogOnBackdropClick(dialog, onClose) {
@@ -291,6 +329,80 @@ function renderStarsHtml(rating) {
   return html;
 }
 
+// Auth UI & Helpers
+function renderAuthUi() {
+  const user = state.user;
+  el.signInBtn.hidden = Boolean(user);
+  el.accountPill.hidden = !user;
+
+  if (user) {
+    el.accountEmail.textContent = user.email || user.displayName || 'Signed in';
+    if (user.photoURL) {
+      el.accountAvatar.src = user.photoURL;
+      el.accountAvatar.hidden = false;
+    } else {
+      el.accountAvatar.hidden = true;
+    }
+    el.syncDot.classList.toggle('is-offline', state.fromCache);
+    el.syncDot.title = state.fromCache ? 'Offline cache (will sync when online)' : 'Synced with Firestore';
+    el.emptySigninBtn.hidden = true;
+  } else {
+    el.emptySigninBtn.hidden = false;
+  }
+}
+
+async function ensureSignedIn() {
+  const existing = getCurrentUser();
+  if (existing) return existing;
+
+  if (isEmbeddedWebview()) {
+    showAuthBanner(
+      'Google Sign-In cannot open inside an embedded preview frame. Open Puzzle Log in a regular browser tab to sign in.',
+      { isError: true, showOpenInBrowser: true }
+    );
+    return null;
+  }
+
+  try {
+    const user = await signInWithGoogle();
+    if (user) {
+      hideAuthBanner();
+      showToast(`Signed in as ${user.email || user.displayName}`);
+    }
+    return user;
+  } catch (err) {
+    const code = err?.code || '';
+    const popupProblem = [
+      'auth/popup-blocked',
+      'auth/popup-closed-by-user',
+      'auth/cancelled-popup-request',
+      'auth/unauthorized-domain',
+    ].includes(code);
+
+    if (popupProblem) {
+      const msg = code === 'auth/unauthorized-domain'
+        ? 'This domain is not authorized for sign-in yet (or still propagating — wait up to 60 seconds and reload).'
+        : 'Sign-in popup was blocked or closed. Open Puzzle Log in a standalone browser tab to sign in.';
+      showAuthBanner(msg, { isError: true, showOpenInBrowser: true, showSignIn: true });
+    } else {
+      showAuthBanner(err?.message || 'Could not complete Google Sign-In.', { isError: true, showSignIn: true });
+    }
+    return null;
+  }
+}
+
+function handleCloudError(err, fallbackMsg) {
+  const raw = err?.firestoreInfo?.error || err?.message || '';
+  if (raw.includes('Missing or insufficient permissions') || err?.code === 'permission-denied') {
+    showAuthBanner(
+      'Access denied by Firestore security rules. Make sure you are signed in with the authorized owner Google account (rrhartjr@gmail.com).',
+      { isError: true }
+    );
+    return;
+  }
+  showToast(fallbackMsg || 'Cloud sync error. Changes will retry when online.');
+}
+
 // Rendering
 function updateBrandDatalist() {
   const set = new Set(POPULAR_BRANDS);
@@ -325,8 +437,10 @@ function renderStats() {
   el.statsStrip.hidden = total === 0;
   el.toolbar.hidden = total === 0;
 
-  const storageBytes = estimateStorageBytes(state.puzzles);
-  el.storageUsageLabel.textContent = total > 0 ? `Local storage: ~${formatBytes(storageBytes)}` : '';
+  const storageBytes = estimateCloudBytes(state.puzzles);
+  el.storageUsageLabel.textContent = total > 0
+    ? `Firestore usage: ~${formatBytes(storageBytes)}`
+    : (state.user ? 'Connected to Firestore' : 'Sign in to sync');
 
   if (total === 0) return;
 
@@ -339,7 +453,7 @@ function renderStats() {
   const thisYearPieces = thisYearPuzzles.reduce((sum, p) => sum + (p.pieces || 0), 0);
 
   const uniqueBarcodes = new Set(state.puzzles.map((p) => p.barcode).filter(Boolean)).size;
-  const photoCount = state.puzzles.filter((p) => Boolean(p.photoDataUrl || p.thumbDataUrl)).length;
+  const photoCount = state.puzzles.filter((p) => Boolean(p.hasPhoto || p.thumbDataUrl)).length;
 
   el.statTotalPuzzles.textContent = formatNumber(total);
   el.statTotalSub.textContent = total === 1 ? 'puzzle logged' : 'puzzles logged';
@@ -432,7 +546,7 @@ function renderGalleryView(items, barcodeCounts) {
 
           <div class="puzzle-card-meta">
             ${p.pieces ? `<span class="pill pill-mono">${formatNumber(p.pieces)} pcs</span>` : ''}
-            ${p.barcode ? `<span class="pill pill-mono" title="${escapeHtml(p.barcodeFormat || 'Barcode')}">${escapeHtml(p.barcode)}</span>` : ''}
+            ${p.barcode ? `<span class="pill pill-mono" title="${escapeHtml(p.barcodeFormat || 'ISBN')}">${escapeHtml(p.barcode)}</span>` : ''}
             ${p.missingPieces > 0 ? `<span class="pill pill-warn">${p.missingPieces} missing</span>` : ''}
           </div>
 
@@ -448,7 +562,6 @@ function renderGalleryView(items, barcodeCounts) {
 }
 
 function renderListView(items, barcodeCounts) {
-  // Group by YYYY-MM when sorted by date, otherwise single flat list
   const groupByMonth = state.sort === 'date-desc' || state.sort === 'date-asc';
 
   const renderRow = (p) => {
@@ -560,6 +673,7 @@ function syncViewButtons() {
 }
 
 function renderAll() {
+  renderAuthUi();
   updateBrandDatalist();
   updateYearFilterOptions();
   renderStats();
@@ -568,10 +682,12 @@ function renderAll() {
 }
 
 // Puzzle Add / Edit Form Logic
-function setDraftPhoto(photoObj) {
+function setDraftPhoto(photoObj, { markChanged = true } = {}) {
   state.draftPhoto = photoObj || null;
-  if (state.draftPhoto && state.draftPhoto.photoDataUrl) {
-    el.photoPreviewImg.src = state.draftPhoto.photoDataUrl;
+  if (markChanged) state.draftPhotoChanged = true;
+
+  if (state.draftPhoto && (state.draftPhoto.photoDataUrl || state.draftPhoto.thumbDataUrl)) {
+    el.photoPreviewImg.src = state.draftPhoto.photoDataUrl || state.draftPhoto.thumbDataUrl;
     const sizeText = state.draftPhoto.approxBytes
       ? `Compressed (${formatBytes(state.draftPhoto.approxBytes)})`
       : 'Photo attached';
@@ -657,9 +773,10 @@ function updateBarcodeUi({ autoPrefill = false } = {}) {
   }
 }
 
-function openPuzzleDialog({ puzzle = null, prefill = null, launchScanner = false } = {}) {
+async function openPuzzleDialog({ puzzle = null, prefill = null, launchScanner = false } = {}) {
   el.puzzleFormError.hidden = true;
   el.deleteConfirmInline.hidden = true;
+  state.draftPhotoChanged = false;
 
   if (puzzle) {
     el.puzzleDialogTitle.textContent = 'Edit puzzle entry';
@@ -674,15 +791,29 @@ function openPuzzleDialog({ puzzle = null, prefill = null, launchScanner = false
     el.puzzleMissingInput.value = String(puzzle.missingPieces || 0);
     el.puzzleNotesInput.value = puzzle.notes || '';
     setDraftRating(puzzle.rating || 0);
-    setDraftPhoto(puzzle.photoDataUrl ? {
-      photoDataUrl: puzzle.photoDataUrl,
-      thumbDataUrl: puzzle.thumbDataUrl || puzzle.photoDataUrl,
-      approxBytes: Math.ceil((puzzle.photoDataUrl.length * 3) / 4),
-    } : null);
+    setDraftPhoto(puzzle.hasPhoto || puzzle.thumbDataUrl ? {
+      photoDataUrl: puzzle.photoDataUrl || puzzle.thumbDataUrl,
+      thumbDataUrl: puzzle.thumbDataUrl,
+      approxBytes: puzzle.photoDataUrl ? Math.ceil((puzzle.photoDataUrl.length * 3) / 4) : 0,
+    } : null, { markChanged: false });
     el.deletePuzzleBtn.hidden = false;
+
+    if (puzzle.hasPhoto && !puzzle.photoDataUrl && state.user) {
+      fetchPuzzlePhoto(puzzle.id)
+        .then((fullUrl) => {
+          if (fullUrl && el.puzzleDialog.open && el.puzzleIdInput.value === puzzle.id && !state.draftPhotoChanged) {
+            setDraftPhoto({
+              photoDataUrl: fullUrl,
+              thumbDataUrl: puzzle.thumbDataUrl,
+              approxBytes: Math.ceil((fullUrl.length * 3) / 4),
+            }, { markChanged: false });
+          }
+        })
+        .catch(() => {});
+    }
   } else {
     el.puzzleDialogTitle.textContent = 'Log completed puzzle';
-    el.puzzleSaveBtn.textContent = 'Save puzzle';
+    el.puzzleSaveBtn.textContent = state.user ? 'Save puzzle' : 'Sign in & save';
     el.puzzleIdInput.value = '';
     el.puzzleBarcodeInput.value = prefill?.barcode || '';
     el.puzzleBarcodeFormatInput.value = prefill?.barcodeFormat || '';
@@ -693,7 +824,7 @@ function openPuzzleDialog({ puzzle = null, prefill = null, launchScanner = false
     el.puzzleMissingInput.value = '0';
     el.puzzleNotesInput.value = '';
     setDraftRating(0);
-    setDraftPhoto(null);
+    setDraftPhoto(null, { markChanged: false });
     el.deletePuzzleBtn.hidden = true;
   }
 
@@ -717,7 +848,7 @@ async function handlePhotoFileSelection(file) {
   }
   try {
     const compressed = await compressImageFile(file);
-    setDraftPhoto(compressed);
+    setDraftPhoto(compressed, { markChanged: true });
     showToast(`Photo ready (${formatBytes(compressed.approxBytes)})`);
   } catch (err) {
     showToast(err.message || 'Could not process image.');
@@ -747,23 +878,29 @@ async function handlePuzzleFormSubmit(event) {
     return;
   }
 
-  if (piecesRaw && (!Number.isFinite(pieces) || pieces < 1)) {
-    el.puzzleFormError.textContent = 'Piece count must be a positive whole number.';
+  if (piecesRaw && (!Number.isFinite(pieces) || pieces < 1 || pieces > 100000)) {
+    el.puzzleFormError.textContent = 'Piece count must be between 1 and 100,000.';
     el.puzzleFormError.hidden = false;
     el.puzzlePiecesInput.focus();
     return;
   }
 
   if (!title && !barcode && !state.draftPhoto) {
-    el.puzzleFormError.textContent = 'Add at least a barcode, a photo, or a puzzle title before saving.';
+    el.puzzleFormError.textContent = 'Add at least an ISBN, a photo, or a puzzle title before saving.';
+    el.puzzleFormError.hidden = false;
+    return;
+  }
+
+  // Deferred Sign-In on Save
+  const user = await ensureSignedIn();
+  if (!user) {
+    el.puzzleFormError.textContent = 'Sign in with Google to save your puzzle to Firestore.';
     el.puzzleFormError.hidden = false;
     return;
   }
 
   const existing = id ? state.puzzles.find((p) => p.id === id) : null;
-  const nowIso = new Date().toISOString();
-
-  const record = normalizePuzzleRecord({
+  const record = {
     id: id || createPuzzleId(),
     barcode,
     barcodeFormat,
@@ -776,22 +913,24 @@ async function handlePuzzleFormSubmit(event) {
     notes,
     photoDataUrl: state.draftPhoto?.photoDataUrl || '',
     thumbDataUrl: state.draftPhoto?.thumbDataUrl || '',
-    createdAt: existing?.createdAt || nowIso,
-    updatedAt: nowIso,
-  });
+    hasPhoto: Boolean(state.draftPhoto),
+  };
 
   try {
     el.puzzleSaveBtn.disabled = true;
-    await savePuzzle(record);
-    const idx = state.puzzles.findIndex((p) => p.id === record.id);
-    if (idx >= 0) state.puzzles[idx] = record;
-    else state.puzzles.push(record);
-
+    await saveCloudPuzzle(user, record, {
+      isUpdate: Boolean(existing),
+      existingCreatedAtTs: existing?.createdAtTs || null,
+      existingHasPhoto: Boolean(existing?.hasPhoto),
+      photoChanged: !existing || state.draftPhotoChanged,
+    });
     el.puzzleDialog.close();
-    renderAll();
-    showToast(existing ? 'Puzzle entry updated' : 'Puzzle logged!');
+    showToast(existing ? 'Puzzle entry updated' : 'Puzzle saved to cloud!');
   } catch (err) {
-    el.puzzleFormError.textContent = err.message || 'Could not save puzzle in browser storage.';
+    handleCloudError(err);
+    el.puzzleFormError.textContent = err?.firestoreInfo?.error?.includes('Missing or insufficient permissions')
+      ? 'Permission denied — sign in with the authorized owner Google account.'
+      : (err.message || 'Could not save puzzle to Firestore.');
     el.puzzleFormError.hidden = false;
   } finally {
     el.puzzleSaveBtn.disabled = false;
@@ -800,18 +939,17 @@ async function handlePuzzleFormSubmit(event) {
 
 async function handleDeletePuzzle() {
   const id = el.puzzleIdInput.value.trim();
-  if (!id) return;
+  if (!id || !state.user) return;
+  const existing = state.puzzles.find((p) => p.id === id);
   try {
-    await deletePuzzle(id);
-    state.puzzles = state.puzzles.filter((p) => p.id !== id);
+    await deleteCloudPuzzle(id, { hasPhoto: Boolean(existing?.hasPhoto) });
     el.puzzleDialog.close();
     if (el.detailDialog.open && state.activeDetailId === id) {
       el.detailDialog.close();
     }
-    renderAll();
     showToast('Puzzle entry deleted');
-  } catch {
-    showToast('Could not delete puzzle entry.');
+  } catch (err) {
+    handleCloudError(err, 'Could not delete puzzle entry.');
   }
 }
 
@@ -894,6 +1032,9 @@ function renderLookupResult(code, format) {
       startScannerCamera();
     });
   } else {
+    const signedOutNote = !state.user
+      ? ' (Sign in to check your synced cloud log.)'
+      : '';
     el.lookupResultArea.innerHTML = `
       <div class="lookup-result-card">
         <div class="lookup-result-header">
@@ -901,7 +1042,7 @@ function renderLookupResult(code, format) {
           <span class="pill pill-mono">${escapeHtml(clean)}</span>
         </div>
         <p style="margin:0;font-size:13px;color:var(--ink-secondary);">
-          No previous completions found for this ${escapeHtml(fmt || 'barcode')}.
+          No previous completions found for this ${escapeHtml(fmt || 'ISBN')}.${escapeHtml(signedOutNote)}
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <button type="button" id="lookup-log-new-btn" class="btn btn-primary btn-sm">Log this puzzle</button>
@@ -934,7 +1075,7 @@ function handleBarcodeDetected({ code, format }) {
     stopScannerCamera();
     el.scannerPlaceholder.hidden = false;
     el.scannerPlaceholderText.textContent = `Scanned ${code}`;
-    el.scannerStatus.textContent = `Detected ${format || 'barcode'}: ${code}`;
+    el.scannerStatus.textContent = `Detected ${format || 'ISBN'}: ${code}`;
     renderLookupResult(code, format);
     return;
   }
@@ -986,7 +1127,6 @@ async function startScannerCamera() {
     el.scannerReticle.hidden = false;
     el.scannerFlipBtn.hidden = false;
 
-    // Check torch capability
     const track = stream.getVideoTracks()[0];
     if (track && typeof track.getCapabilities === 'function') {
       const caps = track.getCapabilities();
@@ -1170,11 +1310,12 @@ function openDetailDialog(puzzleId) {
     : [];
 
   let bodyHtml = '';
+  const initialImg = puzzle.photoDataUrl || puzzle.thumbDataUrl;
 
-  if (puzzle.photoDataUrl) {
+  if (initialImg) {
     bodyHtml += `
       <div class="detail-photo-stage">
-        <img src="${puzzle.photoDataUrl}" alt="${escapeHtml(displayTitle(puzzle))}">
+        <img id="detail-photo-img" src="${initialImg}" alt="${escapeHtml(displayTitle(puzzle))}">
       </div>
     `;
   }
@@ -1190,7 +1331,7 @@ function openDetailDialog(puzzleId) {
         <div class="detail-meta-val" style="font-family:var(--font-mono);">${puzzle.pieces ? formatNumber(puzzle.pieces) : '—'}</div>
       </div>
       <div class="detail-meta-box">
-        <div class="detail-meta-label">${escapeHtml(puzzle.barcodeFormat || 'Barcode')}</div>
+        <div class="detail-meta-label">${escapeHtml(puzzle.barcodeFormat || 'ISBN')}</div>
         <div class="detail-meta-val" style="font-family:var(--font-mono);font-size:12px;">
           ${puzzle.barcode
             ? `${escapeHtml(puzzle.barcode)} <a href="${escapeHtml(buildBarcodeSearchUrl(puzzle.barcode))}" target="_blank" rel="noopener noreferrer" class="link-btn" style="font-family:var(--font-sans);font-size:11px;margin-left:4px;">↗</a>`
@@ -1227,22 +1368,48 @@ function openDetailDialog(puzzleId) {
   }
 
   el.detailDialogBody.innerHTML = bodyHtml;
-  el.detailDownloadPhotoBtn.hidden = !puzzle.photoDataUrl;
+  el.detailDownloadPhotoBtn.hidden = !(puzzle.hasPhoto || initialImg);
 
   if (!el.detailDialog.open) {
     el.detailDialog.showModal();
   }
+
+  // Lazy-load full compressed photo from puzzle_photos/{id}
+  if (puzzle.hasPhoto && !puzzle.photoDataUrl && state.user) {
+    fetchPuzzlePhoto(puzzle.id)
+      .then((fullUrl) => {
+        if (!fullUrl) return;
+        puzzle.photoDataUrl = fullUrl;
+        if (el.detailDialog.open && state.activeDetailId === puzzle.id) {
+          const imgEl = document.getElementById('detail-photo-img');
+          if (imgEl) imgEl.src = fullUrl;
+        }
+      })
+      .catch(() => {});
+  }
 }
 
-function downloadDetailPhoto() {
+async function downloadDetailPhoto() {
   const puzzle = state.puzzles.find((p) => p.id === state.activeDetailId);
-  if (!puzzle || !puzzle.photoDataUrl) return;
+  if (!puzzle) return;
+  let dataUrl = puzzle.photoDataUrl;
+  if (!dataUrl && puzzle.hasPhoto && state.user) {
+    try {
+      dataUrl = await fetchPuzzlePhoto(puzzle.id);
+      if (dataUrl) puzzle.photoDataUrl = dataUrl;
+    } catch {
+      // fallback to thumb
+    }
+  }
+  dataUrl = dataUrl || puzzle.thumbDataUrl;
+  if (!dataUrl) return;
+
   const slug = (puzzle.title || puzzle.barcode || 'puzzle')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
   const a = document.createElement('a');
-  a.href = puzzle.photoDataUrl;
+  a.href = dataUrl;
   a.download = `${slug || 'puzzle'}-${puzzle.completedDate}.jpg`;
   document.body.appendChild(a);
   a.click();
@@ -1262,23 +1429,53 @@ function downloadFile(filename, content, mimeType) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function exportJsonBackup() {
+async function exportJsonBackup() {
   if (state.puzzles.length === 0) {
     showToast('No puzzles to export yet.');
     return;
   }
+
+  showToast('Preparing backup with photos…');
+  const exported = [];
+  for (const p of state.puzzles) {
+    let fullPhoto = p.photoDataUrl;
+    if (!fullPhoto && p.hasPhoto && state.user) {
+      try {
+        fullPhoto = await fetchPuzzlePhoto(p.id);
+      } catch {
+        fullPhoto = '';
+      }
+    }
+    exported.push({
+      id: p.id,
+      barcode: p.barcode,
+      barcodeFormat: p.barcodeFormat,
+      title: p.title,
+      brand: p.brand,
+      pieces: p.pieces,
+      completedDate: p.completedDate,
+      rating: p.rating,
+      missingPieces: p.missingPieces,
+      notes: p.notes,
+      thumbDataUrl: p.thumbDataUrl,
+      photoDataUrl: fullPhoto || p.thumbDataUrl || '',
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    });
+  }
+
   const payload = {
     app: 'puzzle-log',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
-    puzzles: state.puzzles,
+    puzzles: exported,
   };
   downloadFile(
     `puzzle-log-backup-${todayLocalIso()}.json`,
     JSON.stringify(payload, null, 2),
     'application/json'
   );
-  showToast(`Exported ${state.puzzles.length} puzzles (with photos)`);
+  showToast(`Exported ${exported.length} puzzles (with photos)`);
 }
 
 function csvEscape(value) {
@@ -1299,8 +1496,8 @@ function exportCsvLog() {
     'Title',
     'Brand',
     'Pieces',
-    'Barcode',
-    'Barcode Format',
+    'ISBN / Barcode',
+    'Format',
     'Rating',
     'Missing Pieces',
     'Notes',
@@ -1317,7 +1514,7 @@ function exportCsvLog() {
     p.rating || '',
     p.missingPieces || 0,
     p.notes,
-    p.photoDataUrl ? 'Yes' : 'No',
+    (p.hasPhoto || p.thumbDataUrl) ? 'Yes' : 'No',
   ].map(csvEscape).join(','));
 
   const csv = [headers.join(','), ...rows].join('\n');
@@ -1327,65 +1524,56 @@ function exportCsvLog() {
 
 async function importJsonBackup(file) {
   if (!file) return;
+  const user = await ensureSignedIn();
+  if (!user) return;
+
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
     const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.puzzles) ? parsed.puzzles : null);
-    if (!list) {
-      throw new Error('Invalid backup format. Expected a Puzzle Log JSON file.');
-    }
-
-    const normalized = list.map(normalizePuzzleRecord);
-    if (normalized.length === 0) {
+    if (!list || list.length === 0) {
       showToast('Backup file contained no puzzle entries.');
       return;
     }
 
-    await saveManyPuzzles(normalized);
-    const map = new Map(state.puzzles.map((p) => [p.id, p]));
-    for (const item of normalized) {
-      map.set(item.id, item);
-    }
-    state.puzzles = Array.from(map.values());
-    renderAll();
-    showToast(`Imported ${normalized.length} ${normalized.length === 1 ? 'puzzle' : 'puzzles'}`);
+    await saveManyCloudPuzzles(user, list, state.puzzles);
+    showToast(`Imported ${list.length} ${list.length === 1 ? 'puzzle' : 'puzzles'} to Firestore`);
   } catch (err) {
-    showToast(err.message || 'Could not import backup file.');
+    handleCloudError(err, err.message || 'Could not import backup file.');
   }
 }
 
 async function loadSamples() {
+  const user = await ensureSignedIn();
+  if (!user) return;
+
   try {
     const samples = buildSamplePuzzles();
-    await saveManyPuzzles(samples);
-    const map = new Map(state.puzzles.map((p) => [p.id, p]));
-    for (const s of samples) {
-      map.set(s.id, s);
-    }
-    state.puzzles = Array.from(map.values());
-    renderAll();
-    showToast('Loaded 4 sample puzzles');
-  } catch {
-    showToast('Could not load sample puzzles.');
+    await saveManyCloudPuzzles(user, samples, state.puzzles);
+    showToast('Loaded 4 sample puzzles to Firestore');
+  } catch (err) {
+    handleCloudError(err, 'Could not load sample puzzles.');
   }
 }
 
 async function resetAllData() {
+  if (!state.user) {
+    showToast('Sign in first to manage cloud data.');
+    return;
+  }
   if (state.puzzles.length === 0) {
     showToast('Puzzle log is already empty.');
     return;
   }
-  const ok = window.confirm(`Delete all ${state.puzzles.length} puzzles and photos from this browser? Export a JSON backup first if you want to keep a copy.`);
+  const ok = window.confirm(`Delete all ${state.puzzles.length} puzzles and photos from Firestore? Export a JSON backup first if you want to keep a copy.`);
   if (!ok) return;
 
   try {
-    await clearAllPuzzles();
-    state.puzzles = [];
+    await clearAllCloudPuzzles(state.puzzles);
     resetFilters();
-    renderAll();
     showToast('All puzzle log data cleared');
-  } catch {
-    showToast('Could not clear data.');
+  } catch (err) {
+    handleCloudError(err, 'Could not clear data.');
   }
 }
 
@@ -1399,7 +1587,6 @@ function resetFilters() {
   renderCollection();
 }
 
-// Data Menu helpers
 function setDataMenuOpen(open) {
   el.dataMenu.hidden = !open;
   el.dataMenuBtn.setAttribute('aria-expanded', String(open));
@@ -1407,6 +1594,20 @@ function setDataMenuOpen(open) {
 
 // Event Wiring
 function bindEvents() {
+  // Auth Buttons
+  el.signInBtn.addEventListener('click', () => ensureSignedIn());
+  el.emptySigninBtn.addEventListener('click', () => ensureSignedIn());
+  el.authBannerSigninBtn.addEventListener('click', () => ensureSignedIn());
+  el.authBannerDismissBtn.addEventListener('click', hideAuthBanner);
+  el.signOutBtn.addEventListener('click', async () => {
+    try {
+      await signOutUser();
+      showToast('Signed out');
+    } catch {
+      showToast('Could not sign out.');
+    }
+  });
+
   // Header & Empty Actions
   el.logPuzzleBtn.addEventListener('click', () => openPuzzleDialog());
   el.checkBarcodeBtn.addEventListener('click', () => openScannerDialog('check'));
@@ -1511,7 +1712,7 @@ function bindEvents() {
   el.takePhotoBtn.addEventListener('click', openCameraDialog);
   el.uploadPhotoBtn.addEventListener('click', () => el.photoFileInput.click());
   el.retakePhotoBtn.addEventListener('click', () => el.photoFileInput.click());
-  el.removePhotoBtn.addEventListener('click', () => setDraftPhoto(null));
+  el.removePhotoBtn.addEventListener('click', () => setDraftPhoto(null, { markChanged: true }));
 
   el.photoFileInput.addEventListener('change', () => {
     const file = el.photoFileInput.files?.[0];
@@ -1606,7 +1807,7 @@ function bindEvents() {
   el.cameraRetakeBtn.addEventListener('click', startPhotoCamera);
   el.cameraUsePhotoBtn.addEventListener('click', () => {
     if (state.cameraPendingPhoto) {
-      setDraftPhoto(state.cameraPendingPhoto);
+      setDraftPhoto(state.cameraPendingPhoto, { markChanged: true });
       showToast(`Photo captured (${formatBytes(state.cameraPendingPhoto.approxBytes)})`);
     }
     closeCameraDialog();
@@ -1641,13 +1842,52 @@ function bindEvents() {
 // Init
 async function init() {
   bindEvents();
-  try {
-    state.puzzles = await loadPuzzles();
-  } catch {
-    state.puzzles = [];
-    showToast('Could not read local storage.');
+
+  if (window.location.hostname === '127.0.0.1') {
+    window.location.replace(getStandaloneUrl().toString());
+    return;
   }
+
   renderAll();
+
+  try {
+    await initFirebase();
+    watchAuth((user) => {
+      if (state.unsubscribePuzzles) {
+        state.unsubscribePuzzles();
+        state.unsubscribePuzzles = null;
+      }
+
+      state.user = user;
+      state.authReady = true;
+
+      if (!user) {
+        state.puzzles = [];
+        state.fromCache = false;
+        renderAll();
+        return;
+      }
+
+      hideAuthBanner();
+      renderAuthUi();
+
+      state.unsubscribePuzzles = subscribeUserPuzzles(user, {
+        onData: (items, metadata) => {
+          state.puzzles = items;
+          state.fromCache = Boolean(metadata?.fromCache);
+          renderAll();
+        },
+        onError: (wrapped) => {
+          handleCloudError(wrapped);
+        },
+      });
+    });
+  } catch (err) {
+    showAuthBanner(
+      err?.message || 'Could not initialize Firebase sync. Reload to try again.',
+      { isError: true }
+    );
+  }
 }
 
 init();

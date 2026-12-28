@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "sturdy-facet-mtpdm",
+    "production": "sturdy-facet-mtpdm"
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "Puzzle": {
+      "title": "Puzzle",
+      "description": "A completed jigsaw puzzle entry with ISBN barcode, completion date, metadata, and thumbnail.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner who logged this puzzle.",
+          "maxLength": 128
+        },
+        "barcode": {
+          "type": "string",
+          "description": "Normalized ISBN-13/ISBN-10 or barcode string.",
+          "maxLength": 48
+        },
+        "barcodeFormat": {
+          "type": "string",
+          "description": "Detected barcode format label such as ISBN-13 or ISBN-10.",
+          "maxLength": 24
+        },
+        "title": {
+          "type": "string",
+          "description": "Puzzle title.",
+          "maxLength": 120
+        },
+        "brand": {
+          "type": "string",
+          "description": "Puzzle publisher or brand name.",
+          "maxLength": 80
+        },
+        "pieces": {
+          "type": "integer",
+          "description": "Piece count (0 when unspecified).",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "completedDate": {
+          "type": "string",
+          "description": "Local completion calendar date in YYYY-MM-DD format.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating from 0 (unrated) to 5.",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "missingPieces": {
+          "type": "integer",
+          "description": "Count of missing pieces (0 if complete).",
+          "minimum": 0,
+          "maximum": 999
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional freeform notes about completing the puzzle.",
+          "maxLength": 600
+        },
+        "thumbDataUrl": {
+          "type": "string",
+          "description": "Compressed JPEG thumbnail data URL (or empty string if no photo).",
+          "maxLength": 120000
+        },
+        "hasPhoto": {
+          "type": "boolean",
+          "description": "True when a corresponding full-resolution compressed photo exists in puzzle_photos."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp when the puzzle entry was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp when the puzzle entry was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "barcode",
+        "barcodeFormat",
+        "title",
+        "brand",
+        "pieces",
+        "completedDate",
+        "rating",
+        "missingPieces",
+        "notes",
+        "thumbDataUrl",
+        "hasPhoto",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PuzzlePhoto": {
+      "title": "PuzzlePhoto",
+      "description": "Compressed full-size completed puzzle photo stored separately from list metadata for fast gallery loading.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128
+        },
+        "puzzleId": {
+          "type": "string",
+          "description": "Matching puzzle document ID.",
+          "maxLength": 128
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "description": "Compressed JPEG data URL (max ~750 KB to stay safely under Firestore's 1 MiB document limit).",
+          "maxLength": 750000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp when the photo was saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "puzzleId",
+        "photoDataUrl",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/puzzles/{puzzleId}": {
+      "schema": "Puzzle",
+      "description": "Owner-scoped completed puzzle entries with thumbnails."
+    },
+    "/puzzle_photos/{puzzleId}": {
+      "schema": "PuzzlePhoto",
+      "description": "Owner-scoped full compressed photos keyed by puzzleId."
+    }
+  }
+}

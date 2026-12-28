@@ -20,10 +20,27 @@
           <span>Tools</span>
         </a>
         <h1 class="page-title">Puzzle Log</h1>
-        <p class="page-subtitle">Scan box barcodes, snap finished photos, and track completion dates — stored privately in your browser.</p>
+        <p class="page-subtitle">Scan box ISBN barcodes, snap finished photos, and sync your puzzle journal across phone &amp; desktop.</p>
       </div>
 
       <div class="header-actions">
+        <button type="button" id="sign-in-btn" class="btn btn-secondary">
+          <svg class="icon-sm" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z" fill="#4285F4"/>
+            <path d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z" fill="#34A853"/>
+            <path d="M3.97 10.72A5.4 5.4 0 0 1 3.69 9c0-.6.1-1.18.28-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z" fill="#FBBC05"/>
+            <path d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z" fill="#EA4335"/>
+          </svg>
+          <span>Sign in</span>
+        </button>
+
+        <div id="account-pill" class="account-pill" hidden>
+          <span id="sync-dot" class="sync-dot" title="Synced with Firestore"></span>
+          <img id="account-avatar" class="account-avatar" src="" alt="" hidden>
+          <span id="account-email" class="account-email"></span>
+          <button type="button" id="sign-out-btn" class="btn btn-ghost btn-sm" style="padding:3px 7px;">Sign out</button>
+        </div>
+
         <button type="button" id="check-barcode-btn" class="btn btn-secondary">
           <svg class="icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path d="M3 6V4.5A1.5 1.5 0 0 1 4.5 3H6M14 3h1.5A1.5 1.5 0 0 1 17 4.5V6M17 14v1.5a1.5 1.5 0 0 1-1.5 1.5H14M6 17H4.5A1.5 1.5 0 0 1 3 15.5V14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -61,6 +78,16 @@
     </header>
 
     <main>
+      <!-- Auth / Sync Status Banner -->
+      <div id="auth-banner" class="auth-banner" role="alert" hidden>
+        <span id="auth-banner-text"></span>
+        <div class="auth-banner-actions">
+          <a id="open-in-browser-link" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" hidden>Open in Browser to Sign In</a>
+          <button type="button" id="auth-banner-signin-btn" class="btn btn-primary btn-sm" hidden>Sign in with Google</button>
+          <button type="button" id="auth-banner-dismiss-btn" class="btn btn-ghost btn-sm" aria-label="Dismiss">Dismiss</button>
+        </div>
+      </div>
+
       <!-- Summary Stats -->
       <section id="stats-strip" class="stats-strip" aria-label="Puzzle summary statistics" hidden>
         <div class="stat-card">
@@ -161,15 +188,15 @@
           </svg>
         </div>
         <h2 id="empty-state-heading" class="empty-title">Start your puzzle log</h2>
-        <p class="empty-desc">
-          Keep a visual journal of every puzzle you finish. Scan the box barcode so you never accidentally buy a duplicate again.
+        <p class="empty-desc" id="empty-state-desc">
+          Keep a visual journal of every puzzle you finish, synced across your phone and desktop with Google Sign-In &amp; Firestore.
         </p>
 
         <div class="empty-steps">
           <div class="empty-step">
             <div class="empty-step-num">01</div>
-            <div class="empty-step-title">Scan the box barcode</div>
-            <div class="empty-step-copy">Use your camera, a photo of the barcode, or type the UPC/EAN.</div>
+            <div class="empty-step-title">Scan the box ISBN</div>
+            <div class="empty-step-copy">Reads 978/979 ISBN barcodes and ignores store SKU or other codes.</div>
           </div>
           <div class="empty-step">
             <div class="empty-step-num">02</div>
@@ -179,17 +206,26 @@
           <div class="empty-step">
             <div class="empty-step-num">03</div>
             <div class="empty-step-title">Record the date</div>
-            <div class="empty-step-copy">Log when you completed it, piece count, rating, and notes.</div>
+            <div class="empty-step-copy">Synced privately to your Firestore puzzle log with offline support.</div>
           </div>
         </div>
 
         <div class="empty-actions">
+          <button type="button" id="empty-signin-btn" class="btn btn-primary" hidden>
+            <svg class="icon-sm" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <path d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z" fill="#4285F4"/>
+              <path d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z" fill="#34A853"/>
+              <path d="M3.97 10.72A5.4 5.4 0 0 1 3.69 9c0-.6.1-1.18.28-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z" fill="#FBBC05"/>
+              <path d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z" fill="#EA4335"/>
+            </svg>
+            <span>Sign in to sync your puzzles</span>
+          </button>
           <button type="button" id="empty-scan-log-btn" class="btn btn-primary">
             <svg class="icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
               <path d="M3 6V4.5A1.5 1.5 0 0 1 4.5 3H6M14 3h1.5A1.5 1.5 0 0 1 17 4.5V6M17 14v1.5a1.5 1.5 0 0 1-1.5 1.5H14M6 17H4.5A1.5 1.5 0 0 1 3 15.5V14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
               <path d="M6.5 6.5v7M9.5 6.5v7M11.5 6.5v7M13.5 6.5v7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
-            <span>Scan barcode &amp; log</span>
+            <span>Scan ISBN &amp; log</span>
           </button>
           <button type="button" id="empty-manual-log-btn" class="btn btn-secondary">
             <span>Log puzzle manually</span>
@@ -216,7 +252,7 @@
     </main>
 
     <footer class="page-footer">
-      <span>Photos are compressed automatically and saved locally in your browser (IndexedDB). No server or account required.</span>
+      <span>Photos are compressed automatically and synced privately via Firebase Auth &amp; Firestore with offline cache.</span>
       <span id="storage-usage-label"></span>
     </footer>
   </div>
