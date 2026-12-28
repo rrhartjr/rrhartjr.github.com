@@ -321,8 +321,8 @@ export function buildSamplePuzzles() {
   const specs = [
     {
       id: 'puz_sample_kyoto',
-      barcode: '4005556197521',
-      barcodeFormat: 'EAN-13',
+      barcode: '9781646520183',
+      barcodeFormat: 'ISBN-13',
       title: 'Autumn Pagoda in Kyoto',
       brand: 'Ravensburger',
       pieces: 1000,
@@ -334,8 +334,8 @@ export function buildSamplePuzzles() {
     },
     {
       id: 'puz_sample_lighthouse',
-      barcode: '079346039425',
-      barcodeFormat: 'UPC-A',
+      barcode: '9780593135204',
+      barcodeFormat: 'ISBN-13',
       title: 'Cape Harbor Lighthouse',
       brand: 'Cobble Hill',
       pieces: 500,
@@ -348,7 +348,7 @@ export function buildSamplePuzzles() {
     {
       id: 'puz_sample_botanical',
       barcode: '9780735365445',
-      barcodeFormat: 'EAN-13',
+      barcodeFormat: 'ISBN-13',
       title: 'Glasshouse Botanicals',
       brand: 'Galison',
       pieces: 1000,
@@ -360,8 +360,8 @@ export function buildSamplePuzzles() {
     },
     {
       id: 'puz_sample_bookshop',
-      barcode: '810044791024',
-      barcodeFormat: 'UPC-A',
+      barcode: '9781984826107',
+      barcodeFormat: 'ISBN-13',
       title: 'Midnight Bookshop',
       brand: 'eeBoo',
       pieces: 1500,

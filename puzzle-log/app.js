@@ -940,13 +940,13 @@ function handleBarcodeDetected({ code, format }) {
   }
 
   // Form mode
-  el.scannerStatus.textContent = `Detected ${format || 'barcode'}: ${code}`;
+  el.scannerStatus.textContent = `Detected ${format || 'ISBN'}: ${code}`;
   window.setTimeout(() => {
     closeScannerDialog();
     el.puzzleBarcodeInput.value = code;
     el.puzzleBarcodeFormatInput.value = format || inferBarcodeFormat(code);
     updateBarcodeUi({ autoPrefill: true });
-    showToast(`Barcode scanned: ${code}`);
+    showToast(`ISBN scanned: ${code}`);
   }, 220);
 }
 
@@ -954,10 +954,10 @@ async function startScannerCamera() {
   stopScannerCamera();
   el.scannerPlaceholder.hidden = false;
   el.scannerPlaceholderText.textContent = 'Requesting camera access…';
-  el.scannerStatus.textContent = 'Align the barcode on the puzzle box inside the frame.';
+  el.scannerStatus.textContent = 'Align the 978/979 ISBN barcode on the puzzle box inside the frame.';
 
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-    el.scannerPlaceholderText.textContent = 'Live camera is not available in this browser. Use "Scan from photo" below or enter the barcode manually.';
+    el.scannerPlaceholderText.textContent = 'Live camera is not available in this browser. Use "Scan from photo" below or enter the ISBN manually.';
     el.scannerStatus.textContent = 'Camera unavailable — try scanning from a photo instead.';
     return;
   }
@@ -995,16 +995,19 @@ async function startScannerCamera() {
       }
     }
 
-    el.scannerStatus.textContent = 'Loading barcode reader…';
+    el.scannerStatus.textContent = 'Loading ISBN scanner…';
     state.scannerStopFn = await startBarcodeDetection(el.scannerVideo, {
       onEngineReady: (engine) => {
         el.scannerStatus.textContent = engine === 'native'
-          ? 'Point camera at puzzle box barcode (UPC / EAN / Code 128).'
-          : 'Point camera at puzzle box barcode (cross-browser scanner active).';
+          ? 'Point camera at the ISBN barcode (starts with 978 or 979). Other barcodes are ignored.'
+          : 'Point camera at the ISBN barcode (978/979). Cross-browser scanner active.';
+      },
+      onIgnoredNonIsbn: () => {
+        el.scannerStatus.textContent = 'Skipped non-ISBN barcode — aim at the 978/979 ISBN barcode.';
       },
       onDetect: handleBarcodeDetected,
       onError: (err) => {
-        el.scannerStatus.textContent = err?.message || 'Scanner engine could not load. Use "Scan from photo" or type manually.';
+        el.scannerStatus.textContent = err?.message || 'Scanner engine could not load. Use "Scan from photo" or type the ISBN manually.';
       },
     });
   } catch (err) {
@@ -1012,8 +1015,8 @@ async function startScannerCamera() {
     el.scannerPlaceholder.hidden = false;
     el.scannerPlaceholderText.textContent = denied
       ? 'Camera permission was denied. Allow camera access or use "Scan from photo" below.'
-      : 'No camera detected. Use "Scan from photo" below or enter the barcode manually.';
-    el.scannerStatus.textContent = 'Ready to scan from an image or manual barcode entry.';
+      : 'No camera detected. Use "Scan from photo" below or enter the ISBN manually.';
+    el.scannerStatus.textContent = 'Ready to scan an ISBN from an image or enter it manually.';
   }
 }
 
@@ -1024,8 +1027,8 @@ function openScannerDialog(mode = 'form') {
   el.manualLookupInput.value = '';
   el.manualLookupForm.hidden = mode !== 'check';
   el.scannerDialogTitle.textContent = mode === 'check'
-    ? 'Scan to check your log'
-    : 'Scan puzzle barcode';
+    ? 'Scan ISBN to check log'
+    : 'Scan ISBN barcode';
 
   if (!el.scannerDialog.open) {
     el.scannerDialog.showModal();
@@ -1050,13 +1053,13 @@ async function toggleScannerTorch() {
 
 async function handleScanFromImageFile(file) {
   if (!file) return;
-  el.scannerStatus.textContent = 'Reading barcode from photo…';
+  el.scannerStatus.textContent = 'Reading ISBN barcode from photo…';
   try {
     const result = await decodeBarcodeFromFile(file);
     handleBarcodeDetected(result);
   } catch (err) {
-    el.scannerStatus.textContent = err.message || 'No barcode found in that image.';
-    showToast('No barcode detected in image.');
+    el.scannerStatus.textContent = err.message || 'No ISBN barcode found in that image.';
+    showToast('No ISBN barcode detected in image.');
   }
 }
 

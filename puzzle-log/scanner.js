@@ -1,15 +1,8 @@
-// Cross-browser barcode scanner: native BarcodeDetector + lazy-loaded ZXing fallback
+// Cross-browser ISBN-13 barcode scanner: native BarcodeDetector + lazy-loaded ZXing fallback
+// Strictly filters for valid Bookland EAN-13 ISBNs (978/979 prefix + valid check digit)
+// and ignores UPC, EAN-8, Code 128, QR, and non-ISBN EAN-13 barcodes.
 
-const RETAIL_FORMATS = [
-  'ean_13',
-  'upc_a',
-  'upc_e',
-  'ean_8',
-  'code_128',
-  'code_39',
-  'itf',
-  'qr_code',
-];
+const ISBN_BARCODE_FORMATS = ['ean_13'];
 
 const ZXING_CDN_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
 
@@ -17,41 +10,57 @@ let zxingPromise = null;
 
 export function normalizeBarcode(raw) {
   if (typeof raw !== 'string') return '';
-  return raw.trim().replace(/\s+/g, '');
+  return raw.trim().replace(/[\s-]+/g, '').toUpperCase();
 }
 
-export function formatBarcodeLabel(format) {
-  if (!format) return '';
-  const map = {
-    ean_13: 'EAN-13',
-    ean_8: 'EAN-8',
-    upc_a: 'UPC-A',
-    upc_e: 'UPC-E',
-    code_128: 'Code 128',
-    code_39: 'Code 39',
-    itf: 'ITF',
-    qr_code: 'QR',
-    EAN_13: 'EAN-13',
-    EAN_8: 'EAN-8',
-    UPC_A: 'UPC-A',
-    UPC_E: 'UPC-E',
-    CODE_128: 'Code 128',
-    CODE_39: 'Code 39',
-    ITF: 'ITF',
-    QR_CODE: 'QR',
-  };
-  return map[format] || String(format).toUpperCase().replace(/_/g, '-');
+export function isValidIsbn13(raw) {
+  const clean = normalizeBarcode(raw);
+  if (!/^(978|979)\d{10}$/.test(clean)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(clean[i]) * (i % 2 === 0 ? 1 : 3);
+  }
+  const check = (10 - (sum % 10)) % 10;
+  return Number(clean[12]) === check;
+}
+
+export function isValidIsbn10(raw) {
+  const clean = normalizeBarcode(raw);
+  if (!/^\d{9}[\dX]$/.test(clean)) return false;
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    const val = clean[i] === 'X' ? 10 : Number(clean[i]);
+    sum += val * (10 - i);
+  }
+  return sum % 11 === 0;
+}
+
+/**
+ * Extracts and validates an ISBN-13 from a raw scanned EAN-13 string.
+ * Also handles EAN-13 barcodes that include a 2-digit or 5-digit price add-on suffix.
+ * Returns { code, format: 'ISBN-13' } or null if not a valid ISBN-13.
+ */
+export function extractScannedIsbn(raw) {
+  const clean = normalizeBarcode(raw);
+  if (!clean) return null;
+
+  // Standard 13-digit ISBN-13 or ISBN-13 with 2-digit / 5-digit EAN add-on
+  if (/^(978|979)\d{10}(\d{2}|\d{5})?$/.test(clean)) {
+    const isbn13 = clean.slice(0, 13);
+    if (isValidIsbn13(isbn13)) {
+      return { code: isbn13, format: 'ISBN-13' };
+    }
+  }
+
+  return null;
 }
 
 export function inferBarcodeFormat(code) {
   const clean = normalizeBarcode(code);
   if (!clean) return '';
-  if (/^\d{12}$/.test(clean)) return 'UPC-A';
-  if (/^\d{13}$/.test(clean)) return 'EAN-13';
-  if (/^\d{8}$/.test(clean)) return 'EAN-8';
-  if (/^\d{6,7}$/.test(clean)) return 'UPC-E';
-  if (/^\d{14}$/.test(clean)) return 'ITF-14';
-  return 'Barcode';
+  if (isValidIsbn13(clean)) return 'ISBN-13';
+  if (isValidIsbn10(clean)) return 'ISBN-10';
+  return '';
 }
 
 async function createNativeDetector() {
@@ -61,8 +70,8 @@ async function createNativeDetector() {
   try {
     const supported = typeof window.BarcodeDetector.getSupportedFormats === 'function'
       ? await window.BarcodeDetector.getSupportedFormats()
-      : RETAIL_FORMATS;
-    const formats = RETAIL_FORMATS.filter((fmt) => supported.includes(fmt));
+      : ISBN_BARCODE_FORMATS;
+    const formats = ISBN_BARCODE_FORMATS.filter((fmt) => supported.includes(fmt));
     if (formats.length === 0) return null;
     return new window.BarcodeDetector({ formats });
   } catch {
@@ -95,36 +104,66 @@ function loadZxingLibrary() {
   return zxingPromise;
 }
 
-function createZxingReader(ZXing) {
+function createZxingDecoders(ZXing) {
   const hints = new Map();
-  const formats = [
-    ZXing.BarcodeFormat.EAN_13,
-    ZXing.BarcodeFormat.UPC_A,
-    ZXing.BarcodeFormat.UPC_E,
-    ZXing.BarcodeFormat.EAN_8,
-    ZXing.BarcodeFormat.CODE_128,
-    ZXing.BarcodeFormat.CODE_39,
-    ZXing.BarcodeFormat.ITF,
-    ZXing.BarcodeFormat.QR_CODE,
-  ].filter((f) => f !== undefined);
-
-  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, formats);
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]);
   hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
 
-  return new ZXing.BrowserMultiFormatReader(hints, 180);
+  const singleReader = new ZXing.MultiFormatReader();
+  singleReader.setHints(hints);
+
+  const multiReader = typeof ZXing.GenericMultipleBarcodeReader === 'function'
+    ? new ZXing.GenericMultipleBarcodeReader(singleReader)
+    : null;
+
+  return { singleReader, multiReader, hints };
 }
 
-function zxingFormatName(ZXing, formatCode) {
-  if (!ZXing?.BarcodeFormat) return '';
-  const name = ZXing.BarcodeFormat[formatCode];
-  return formatBarcodeLabel(name || '');
+function decodeZxingCanvas(ZXing, decoders, canvas) {
+  const luminanceSource = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+  const binaryBitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource));
+
+  const texts = [];
+  if (decoders.multiReader) {
+    try {
+      const results = decoders.multiReader.decodeMultiple(binaryBitmap, decoders.hints);
+      if (Array.isArray(results)) {
+        for (const r of results) {
+          const text = r?.getText?.();
+          if (text) texts.push(text);
+        }
+      }
+    } catch {
+      // Fall through to single-barcode decode
+    }
+  }
+
+  if (texts.length === 0) {
+    try {
+      const result = decoders.singleReader.decode(binaryBitmap, decoders.hints);
+      const text = result?.getText?.();
+      if (text) texts.push(text);
+    } catch {
+      // NotFoundException expected on frames without a readable EAN-13
+    }
+  }
+
+  let sawNonIsbn = null;
+  for (const raw of texts) {
+    const isbn = extractScannedIsbn(raw);
+    if (isbn) return { isbn, sawNonIsbn: null };
+    if (!sawNonIsbn) sawNonIsbn = normalizeBarcode(raw);
+  }
+
+  return { isbn: null, sawNonIsbn };
 }
 
 /**
- * Starts live barcode scanning from a <video> element using an active MediaStream.
+ * Starts live ISBN-13 barcode scanning from a <video> element using an active MediaStream.
+ * Non-ISBN barcodes are ignored while scanning continues.
  * Returns a stop() function to halt decoding cleanly.
  */
-export async function startBarcodeDetection(videoEl, { onDetect, onEngineReady, onError }) {
+export async function startBarcodeDetection(videoEl, { onDetect, onIgnoredNonIsbn, onEngineReady, onError }) {
   let stopped = false;
   let rafId = null;
   let timerId = null;
@@ -144,12 +183,19 @@ export async function startBarcodeDetection(videoEl, { onDetect, onEngineReady, 
           try {
             const results = await nativeDetector.detect(videoEl);
             if (!stopped && Array.isArray(results) && results.length > 0) {
-              const first = results[0];
-              const code = normalizeBarcode(first.rawValue || '');
-              if (code) {
-                const format = formatBarcodeLabel(first.format) || inferBarcodeFormat(code);
-                onDetect({ code, format });
-                return;
+              let ignoredCode = null;
+              for (const item of results) {
+                const isbn = extractScannedIsbn(item.rawValue || '');
+                if (isbn) {
+                  onDetect(isbn);
+                  return;
+                }
+                if (!ignoredCode && item.rawValue) {
+                  ignoredCode = normalizeBarcode(item.rawValue);
+                }
+              }
+              if (ignoredCode) {
+                onIgnoredNonIsbn?.(ignoredCode);
               }
             }
           } catch {
@@ -185,7 +231,7 @@ export async function startBarcodeDetection(videoEl, { onDetect, onEngineReady, 
   if (stopped) return () => {};
   onEngineReady?.('zxing');
 
-  const reader = createZxingReader(ZXing);
+  const decoders = createZxingDecoders(ZXing);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
@@ -194,26 +240,18 @@ export async function startBarcodeDetection(videoEl, { onDetect, onEngineReady, 
     if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
       const vw = videoEl.videoWidth;
       const vh = videoEl.videoHeight;
-      // Crop a generous central band for faster, more accurate 1D barcode reads
       const scale = Math.min(1, 960 / vw);
       canvas.width = Math.round(vw * scale);
       canvas.height = Math.round(vh * scale);
       ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
 
-      try {
-        const luminanceSource = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
-        const binaryBitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource));
-        const result = reader.reader.decode(binaryBitmap);
-        if (result && result.getText()) {
-          const code = normalizeBarcode(result.getText());
-          if (code) {
-            const format = zxingFormatName(ZXing, result.getBarcodeFormat()) || inferBarcodeFormat(code);
-            onDetect({ code, format });
-            return;
-          }
-        }
-      } catch {
-        // NotFoundException expected on frames without a readable barcode
+      const { isbn, sawNonIsbn } = decodeZxingCanvas(ZXing, decoders, canvas);
+      if (isbn) {
+        onDetect(isbn);
+        return;
+      }
+      if (sawNonIsbn) {
+        onIgnoredNonIsbn?.(sawNonIsbn);
       }
     }
     if (!stopped) {
@@ -230,18 +268,43 @@ export async function startBarcodeDetection(videoEl, { onDetect, onEngineReady, 
     if (rafId) cancelAnimationFrame(rafId);
     if (timerId) clearTimeout(timerId);
     try {
-      reader.reset();
+      decoders.singleReader.reset();
     } catch {
       // ignore
     }
   };
 }
 
+function loadImageCanvasFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const maxEdge = 1600;
+      const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not read image file.'));
+    };
+    img.src = url;
+  });
+}
+
 /**
- * Decodes a barcode from an image File / Blob (works even without live camera access).
+ * Decodes an ISBN-13 barcode from an image File / Blob (ignores non-ISBN barcodes).
  */
 export async function decodeBarcodeFromFile(file) {
   if (!file) throw new Error('No image selected.');
+
+  let sawNonIsbn = false;
 
   // 1. Try native BarcodeDetector first
   const nativeDetector = await createNativeDetector();
@@ -250,13 +313,10 @@ export async function decodeBarcodeFromFile(file) {
     try {
       const results = await nativeDetector.detect(bitmap);
       if (Array.isArray(results) && results.length > 0) {
-        const first = results[0];
-        const code = normalizeBarcode(first.rawValue || '');
-        if (code) {
-          return {
-            code,
-            format: formatBarcodeLabel(first.format) || inferBarcodeFormat(code),
-          };
+        for (const item of results) {
+          const isbn = extractScannedIsbn(item.rawValue || '');
+          if (isbn) return isbn;
+          if (item.rawValue) sawNonIsbn = true;
         }
       }
     } finally {
@@ -266,26 +326,22 @@ export async function decodeBarcodeFromFile(file) {
 
   // 2. Fallback to ZXing
   const ZXing = await loadZxingLibrary();
-  const reader = createZxingReader(ZXing);
-  const url = URL.createObjectURL(file);
+  const decoders = createZxingDecoders(ZXing);
+  const canvas = await loadImageCanvasFromFile(file);
   try {
-    const result = await reader.decodeFromImageUrl(url);
-    const code = normalizeBarcode(result?.getText?.() || '');
-    if (!code) {
-      throw new Error('No barcode found in that photo.');
-    }
-    return {
-      code,
-      format: zxingFormatName(ZXing, result.getBarcodeFormat()) || inferBarcodeFormat(code),
-    };
-  } catch {
-    throw new Error('No barcode detected in that image. Try a closer, well-lit photo of the barcode.');
+    const { isbn, sawNonIsbn: zxingNonIsbn } = decodeZxingCanvas(ZXing, decoders, canvas);
+    if (isbn) return isbn;
+    if (zxingNonIsbn) sawNonIsbn = true;
   } finally {
-    URL.revokeObjectURL(url);
     try {
-      reader.reset();
+      decoders.singleReader.reset();
     } catch {
       // ignore
     }
   }
+
+  if (sawNonIsbn) {
+    throw new Error('Found a non-ISBN barcode, but no valid 978/979 ISBN barcode in that photo.');
+  }
+  throw new Error('No ISBN barcode detected in that image. Try a closer, well-lit photo of the 978/979 ISBN barcode.');
 }
