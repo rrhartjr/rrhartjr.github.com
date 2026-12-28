@@ -359,44 +359,51 @@ function renderAuthUi() {
   }
 }
 
-async function ensureSignedIn() {
+function ensureSignedIn() {
   const existing = getCurrentUser();
-  if (existing) return existing;
+  if (existing) return Promise.resolve(existing);
 
   if (isEmbeddedWebview()) {
     showAuthBanner(
-      'Google Sign-In cannot open inside an embedded preview frame. Open Puzzle Log in a regular browser tab to sign in.',
+      'Google Sign-In cannot open inside an embedded preview frame. Open Puzzle Log in Safari or Chrome to sign in.',
       { isError: true, showOpenInBrowser: true }
     );
-    return null;
+    return Promise.resolve(null);
   }
 
-  try {
-    const user = await signInWithGoogle();
-    if (user) {
-      hideAuthBanner();
-      showToast(`Signed in as ${user.email || user.displayName}`);
-    }
-    return user;
-  } catch (err) {
-    const code = err?.code || '';
-    const popupProblem = [
-      'auth/popup-blocked',
-      'auth/popup-closed-by-user',
-      'auth/cancelled-popup-request',
-      'auth/unauthorized-domain',
-    ].includes(code);
+  // Must invoke signInWithGoogle() synchronously inside the tap gesture for iOS Safari!
+  return signInWithGoogle()
+    .then((user) => {
+      if (user) {
+        hideAuthBanner();
+        showToast(`Signed in as ${user.email || user.displayName}`);
+      }
+      return user;
+    })
+    .catch((err) => {
+      const code = err?.code || '';
+      const popupProblem = [
+        'auth/popup-blocked',
+        'auth/popup-closed-by-user',
+        'auth/cancelled-popup-request',
+        'auth/unauthorized-domain',
+      ].includes(code);
 
-    if (popupProblem) {
-      const msg = code === 'auth/unauthorized-domain'
-        ? 'This domain is not authorized for sign-in yet (or still propagating — wait up to 60 seconds and reload).'
-        : 'Sign-in popup was blocked or closed. Open Puzzle Log in a standalone browser tab to sign in.';
-      showAuthBanner(msg, { isError: true, showOpenInBrowser: true, showSignIn: true });
-    } else {
-      showAuthBanner(err?.message || 'Could not complete Google Sign-In.', { isError: true, showSignIn: true });
-    }
-    return null;
-  }
+      if (popupProblem) {
+        let msg = 'Sign-in popup was blocked or closed. Tap Allow if Safari prompts for pop-ups (or turn off Block Pop-ups in Safari Settings), or open in a standalone browser tab.';
+        if (code === 'auth/unauthorized-domain') {
+          msg = 'This domain is not authorized for sign-in yet (or still propagating — wait up to 60 seconds and reload).';
+        }
+        showAuthBanner(msg, { isError: true, showOpenInBrowser: true, showSignIn: true });
+      } else {
+        showAuthBanner(
+          `${err?.message || 'Could not complete Google Sign-In.'}${code ? ` (${code})` : ''}`,
+          { isError: true, showSignIn: true }
+        );
+      }
+      el.authBanner.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      return null;
+    });
 }
 
 function handleCloudError(err, fallbackMsg) {

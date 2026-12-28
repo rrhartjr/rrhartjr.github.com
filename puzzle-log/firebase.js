@@ -32,10 +32,36 @@ export const OperationType = Object.freeze({
   WRITE: 'write',
 });
 
-let app = null;
-let auth = null;
+// Matches ../firebase-applet-config.json (public Firebase Web App routing identifiers)
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyB-YHO_Au8VUFR2xdJELFv12vDe6mRPQgk',
+  appId: '1:349375045882:web:4d3cd7a4a2f3e38421e943',
+  authDomain: 'sturdy-facet-mtpdm.firebaseapp.com',
+  messagingSenderId: '349375045882',
+  projectId: 'sturdy-facet-mtpdm',
+  projectNumber: '349375045882',
+  storageBucket: 'sturdy-facet-mtpdm.firebasestorage.app',
+  version: '2',
+  firestoreDatabaseId: 'puzzle-log-db',
+};
+
+const app = initializeApp(FIREBASE_CONFIG);
+const auth = getAuth(app);
 let db = null;
-let initPromise = null;
+try {
+  db = initializeFirestore(
+    app,
+    {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    },
+    FIREBASE_CONFIG.firestoreDatabaseId
+  );
+} catch {
+  db = getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId);
+}
+
 const photoCache = new Map();
 
 export function createPuzzleId() {
@@ -94,65 +120,35 @@ export function handleFirestoreError(error, operationType, path) {
   throw wrapped;
 }
 
-export async function initFirebase() {
-  if (initPromise) return initPromise;
-
-  initPromise = (async () => {
-    const res = await fetch('../firebase-applet-config.json', { cache: 'no-cache' });
-    if (!res.ok) {
-      throw new Error(`Could not load Firebase config (${res.status})`);
-    }
-    const config = await res.json();
-    app = initializeApp(config);
-    auth = getAuth(app);
-
-    const databaseId = config.firestoreDatabaseId;
-    try {
-      db = initializeFirestore(
-        app,
-        {
-          localCache: persistentLocalCache({
-            tabManager: persistentMultipleTabManager(),
-          }),
-        },
-        databaseId
-      );
-    } catch {
-      db = getFirestore(app, databaseId);
-    }
-
-    return { app, auth, db, config };
-  })();
-
-  return initPromise;
+export function initFirebase() {
+  return Promise.resolve({ app, auth, db, config: FIREBASE_CONFIG });
 }
 
 export function getCurrentUser() {
-  return auth?.currentUser || null;
+  return auth.currentUser || null;
 }
 
 export function watchAuth(callback) {
-  if (!auth) throw new Error('Firebase not initialized');
   return onAuthStateChanged(auth, callback);
 }
 
-export async function signInWithGoogle() {
-  await initFirebase();
-
+/**
+ * Invokes signInWithPopup synchronously inside the user's tap/click call stack
+ * (no preceding await) so iOS Safari preserves user-gesture popup permission.
+ */
+export function signInWithGoogle() {
   const standaloneUrl = getStandaloneUrl();
   if (window.location.hostname === '127.0.0.1') {
     window.location.replace(standaloneUrl.toString());
-    return null;
+    return Promise.resolve(null);
   }
 
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(auth, provider);
-  return cred.user;
+  return signInWithPopup(auth, provider).then((cred) => cred.user);
 }
 
 export async function signOutUser() {
-  await initFirebase();
   photoCache.clear();
   await signOut(auth);
 }
